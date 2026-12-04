@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/morphismx/mcapi/compare/v0.3.0...v0.3.1) (2026-12-04)
+
+
+### Features
+
+* expand murmur2, http, and maven parsing helpers ([145d104](https://github.com/morphismx/mcapi/commit/145d104fb25861948b2bacfd1357332254790115))
+
 ## [0.3.0](https://github.com/morphismx/mcapi/compare/v0.2.0...v0.3.0) (2026-12-04)
 
 
