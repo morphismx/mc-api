@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -226,8 +226,8 @@ pub struct SearchHit {
     pub follows: u64,
     #[serde(default)]
     pub icon_url: Option<Url>,
-    pub date_created: DateTime<Utc>,
-    pub date_modified: DateTime<Utc>,
+    pub date_created: Timestamp,
+    pub date_modified: Timestamp,
     #[serde(default)]
     pub latest_version: Option<String>,
     pub license: String,

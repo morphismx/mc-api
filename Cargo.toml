@@ -69,18 +69,18 @@ stream = ["http", "reqwest/stream"]
 tracing = ["dep:tracing"]
 
 # Platform modules
-curseforge = ["http", "dep:chrono"]
+curseforge = ["http", "dep:jiff"]
 curseforge-cdn-fallback = ["curseforge"]
-modrinth = ["http", "dep:chrono"]
+modrinth = ["http", "dep:jiff"]
 modrinth-write = ["modrinth", "reqwest/multipart"]
-mojang = ["http", "profile", "dep:chrono", "dep:getrandom", "dep:sha2", "reqwest/form", "reqwest/multipart"]
+mojang = ["http", "profile", "dep:jiff", "dep:getrandom", "dep:sha2", "reqwest/form", "reqwest/multipart"]
 yggdrasil = ["http", "profile", "reqwest/multipart"]
 yggdrasil-authlib = ["yggdrasil"]
 yggdrasil-verify = ["yggdrasil", "dep:rsa", "dep:sha1"]
 blessing = ["http", "reqwest/multipart"]
 loaders = ["http", "dep:quick-xml"]
 bmclapi = ["http"]
-java = ["http", "dep:chrono"]
+java = ["http", "dep:jiff"]
 
 # TLS backend selection
 tls-aws-lc = ["reqwest?/rustls"]
@@ -98,7 +98,7 @@ md-5 = "0.11.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "query"], optional = true }
 url = { version = "2.5.9", features = ["serde"], optional = true }
 tokio = { version = "1.54", default-features = false, optional = true }
-chrono = { version = "0.4.45", features = ["serde"], optional = true }
+jiff = { version = "1.1", default-features = false, features = ["std", "serde", "perf-inline"], optional = true }
 getrandom = { version = "0.4", optional = true }
 base64 = { version = "0.23.1", optional = true }
 sha1 = { version = "0.11.0", features = ["oid"], optional = true }

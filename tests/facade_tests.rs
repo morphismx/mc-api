@@ -157,4 +157,33 @@ fn public_types_are_send_and_sync() {
     {
         assert_send_sync::<mcapi::java::JavaClient>();
     }
+    #[cfg(any(
+        feature = "curseforge",
+        feature = "modrinth",
+        feature = "mojang",
+        feature = "java"
+    ))]
+    {
+        assert_send_sync::<mcapi::reexports::jiff::Timestamp>();
+    }
+}
+
+#[cfg(any(
+    feature = "curseforge",
+    feature = "modrinth",
+    feature = "mojang",
+    feature = "java"
+))]
+#[test]
+fn jiff_timestamp_reexport_parses_rfc3339_variants() {
+    use mcapi::reexports::jiff::Timestamp;
+
+    let z: Timestamp = serde_json::from_str(r#""2026-01-01T12:00:00Z""#).unwrap();
+    let plus_zero: Timestamp = serde_json::from_str(r#""2026-01-01T12:00:00+00:00""#).unwrap();
+    let offset: Timestamp = serde_json::from_str(r#""2026-01-01T07:00:00-05:00""#).unwrap();
+    let frac: Timestamp = serde_json::from_str(r#""2026-01-01T12:00:00.123456Z""#).unwrap();
+
+    assert_eq!(z, plus_zero);
+    assert_eq!(z, offset);
+    assert_eq!(frac.subsec_nanosecond(), 123_456_000);
 }

@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -37,9 +37,9 @@ pub struct Mod {
     pub latest_files_indexes: Vec<FileIndex>,
     #[serde(default)]
     pub latest_early_access_files_indexes: Vec<FileIndex>,
-    pub date_created: DateTime<Utc>,
-    pub date_modified: DateTime<Utc>,
-    pub date_released: DateTime<Utc>,
+    pub date_created: Timestamp,
+    pub date_modified: Timestamp,
+    pub date_released: Timestamp,
     #[serde(default)]
     pub allow_mod_distribution: Option<bool>,
     #[serde(default)]

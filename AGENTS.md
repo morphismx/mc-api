@@ -66,7 +66,7 @@ Follow these invariants strictly when adding or modifying code:
 5. **Unified Error Handling, Re-exports & Forward Compatibility**
    - Return `crate::Result<T>` with `crate::Error`; do not introduce separate top-level error types per module.
    - Keep `Error` compact (`std::mem::size_of::<Error>() <= 48`, enforced by `clippy::result_large_err`) by boxing large variant payloads (`ApiStatus(Box<ApiStatusError>)`, `XstsRejected(Box<XstsError>)`, `Yggdrasil(Box<YggdrasilError>)`).
-   - Keep internal parser error types (`Xml`, `Base64`) opaque via `Box<dyn std::error::Error + Send + Sync>` without public `From` impls; re-export dependency crates exposed in public signatures (`reqwest`, `url`, `chrono`, `uuid`, `rsa`, `serde_json`) under `crate::reexports` (and `Uuid` under `crate::uuid`).
+   - Keep internal parser error types (`Xml`, `Base64`) opaque via `Box<dyn std::error::Error + Send + Sync>` without public `From` impls; re-export dependency crates exposed in public signatures (`reqwest`, `url`, `jiff`, `uuid`, `rsa`, `serde_json`) under `crate::reexports` (and `Uuid` under `crate::uuid`).
    - Mark evolving upstream API enums, `*Query` / `*Request` builders, and public config/error types `#[non_exhaustive]` where adding fields/variants should remain semver-compatible; keep small closed protocol/domain enums (e.g. `SortOrder`, `TextureState`, `HashAlgorithm`) exhaustive.
    - Prefer forward-compatible `Unknown(String)` / `#[serde(other)]` variants for upstream API enums whose value sets evolve independently.
    - Derive `PartialEq` (and `Eq` when no floats exist) on public domain models, and cover all public client/config/error types with compile-time `Send + Sync` assertions.

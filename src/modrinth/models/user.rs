@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -43,7 +43,7 @@ pub struct User {
     pub payout_data: Option<PayoutData>,
     #[serde(default)]
     pub avatar_url: Option<Url>,
-    pub created: DateTime<Utc>,
+    pub created: Timestamp,
     pub role: UserRole,
     #[serde(default)]
     pub badges: u32,
@@ -123,7 +123,7 @@ impl ModifyUserRequest {
 /// Single payout transaction entry inside [`PayoutHistory`].
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct PayoutEntry {
-    pub created: DateTime<Utc>,
+    pub created: Timestamp,
     pub amount: f64,
     pub status: String,
 }

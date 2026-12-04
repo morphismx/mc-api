@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -125,7 +125,7 @@ pub struct AdoptiumRelease {
     pub id: String,
     pub release_name: String,
     pub release_type: AdoptiumReleaseType,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     #[serde(default)]
     pub binaries: Vec<AdoptiumBinary>,
     pub version_data: AdoptiumVersionData,
@@ -144,7 +144,7 @@ pub struct AdoptiumBinary {
     #[serde(default)]
     pub download_count: Option<u64>,
     #[serde(default)]
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
 }
 
 /// Downloadable archive descriptor inside [`AdoptiumBinary`].

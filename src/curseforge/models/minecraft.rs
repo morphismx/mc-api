@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -36,7 +36,7 @@ pub struct MinecraftGameVersion {
     pub json_download_url: Option<Url>,
     #[serde(default)]
     pub approved: bool,
-    pub date_modified: DateTime<Utc>,
+    pub date_modified: Timestamp,
     pub game_version_type_id: u32,
     pub game_version_status: GameVersionStatus,
     pub game_version_type_status: GameVersionTypeStatus,
@@ -50,7 +50,7 @@ pub struct MinecraftModLoaderIndex {
     pub game_version: String,
     pub latest: bool,
     pub recommended: bool,
-    pub date_modified: DateTime<Utc>,
+    pub date_modified: Timestamp,
     #[serde(rename = "type")]
     pub loader_type: ModLoaderType,
 }
@@ -73,7 +73,7 @@ pub struct MinecraftModLoaderVersion {
     pub latest: bool,
     pub recommended: bool,
     pub approved: bool,
-    pub date_modified: DateTime<Utc>,
+    pub date_modified: Timestamp,
     #[serde(default)]
     pub maven_version_string: Option<String>,
     #[serde(default)]

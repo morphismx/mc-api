@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::uuid::McUuid;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -110,8 +110,8 @@ pub struct EntitlementItem {
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NameChangeInfo {
-    pub changed_at: Option<DateTime<Utc>>,
-    pub created_at: Option<DateTime<Utc>>,
+    pub changed_at: Option<Timestamp>,
+    pub created_at: Option<Timestamp>,
     pub name_change_allowed: bool,
 }
 
@@ -265,8 +265,8 @@ pub struct PlayerCertificates {
     pub public_key_signature: String,
     #[serde(default)]
     pub public_key_signature_v2: Option<String>,
-    pub expires_at: DateTime<Utc>,
-    pub refreshed_after: DateTime<Utc>,
+    pub expires_at: Timestamp,
+    pub refreshed_after: Timestamp,
 }
 
 /// RSA key pair returned inside [`PlayerCertificates`].

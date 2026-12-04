@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -102,7 +102,7 @@ pub struct Version {
     pub changelog: Option<String>,
     #[serde(default)]
     pub changelog_url: Option<Url>,
-    pub date_published: DateTime<Utc>,
+    pub date_published: Timestamp,
     pub downloads: u64,
     pub version_type: VersionType,
     pub status: VersionStatus,
@@ -499,7 +499,7 @@ impl ModifyVersionRequest {
 #[non_exhaustive]
 #[derive(Clone, Debug, Serialize, Eq, PartialEq)]
 pub struct ScheduleVersionRequest {
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
     pub requested_status: VersionStatus,
 }
 
@@ -508,7 +508,7 @@ pub struct ScheduleVersionRequest {
 impl ScheduleVersionRequest {
     /// Creates a scheduled status transition request for a version at `time`.
     #[must_use]
-    pub fn new(time: DateTime<Utc>, requested_status: VersionStatus) -> Self {
+    pub fn new(time: Timestamp, requested_status: VersionStatus) -> Self {
         Self {
             time,
             requested_status,

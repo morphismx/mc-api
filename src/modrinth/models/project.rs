@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -107,7 +107,7 @@ pub struct GalleryImage {
     pub title: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
-    pub created: DateTime<Utc>,
+    pub created: Timestamp,
     #[serde(default)]
     pub ordering: Option<i32>,
 }
@@ -141,12 +141,12 @@ pub struct Project {
     pub body: String,
     #[serde(default)]
     pub body_url: Option<Url>,
-    pub published: DateTime<Utc>,
-    pub updated: DateTime<Utc>,
+    pub published: Timestamp,
+    pub updated: Timestamp,
     #[serde(default)]
-    pub approved: Option<DateTime<Utc>>,
+    pub approved: Option<Timestamp>,
     #[serde(default)]
-    pub queued: Option<DateTime<Utc>>,
+    pub queued: Option<Timestamp>,
     pub status: ProjectStatus,
     #[serde(default)]
     pub requested_status: Option<RequestedStatus>,
@@ -745,7 +745,7 @@ impl ModifyGalleryImageRequest {
 #[non_exhaustive]
 #[derive(Clone, Debug, Serialize, Eq, PartialEq)]
 pub struct ScheduleProjectRequest {
-    pub time: DateTime<Utc>,
+    pub time: Timestamp,
     pub requested_status: RequestedStatus,
 }
 
@@ -754,7 +754,7 @@ pub struct ScheduleProjectRequest {
 impl ScheduleProjectRequest {
     /// Creates a scheduled status transition request at `time`.
     #[must_use]
-    pub fn new(time: DateTime<Utc>, requested_status: RequestedStatus) -> Self {
+    pub fn new(time: Timestamp, requested_status: RequestedStatus) -> Self {
         Self {
             time,
             requested_status,

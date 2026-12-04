@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -20,7 +20,7 @@ pub struct File {
     pub file_status: FileStatus,
     #[serde(default)]
     pub hashes: Vec<FileHash>,
-    pub file_date: DateTime<Utc>,
+    pub file_date: Timestamp,
     pub file_length: u64,
     pub download_count: u64,
     #[serde(default)]
@@ -46,7 +46,7 @@ pub struct File {
     #[serde(default)]
     pub is_early_access_content: Option<bool>,
     #[serde(default)]
-    pub early_access_end_date: Option<DateTime<Utc>>,
+    pub early_access_end_date: Option<Timestamp>,
     pub file_fingerprint: u32,
     #[serde(default)]
     pub modules: Vec<FileModule>,
@@ -134,7 +134,7 @@ pub struct SortableGameVersion {
     pub game_version_name: String,
     pub game_version_padded: String,
     pub game_version: String,
-    pub game_version_release_date: DateTime<Utc>,
+    pub game_version_release_date: Timestamp,
     #[serde(default)]
     pub game_version_type_id: Option<u32>,
 }

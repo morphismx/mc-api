@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -32,8 +32,8 @@ pub struct VersionManifestEntry {
     #[serde(rename = "type")]
     pub release_type: ReleaseType,
     pub url: Url,
-    pub time: DateTime<Utc>,
-    pub release_time: DateTime<Utc>,
+    pub time: Timestamp,
+    pub release_time: Timestamp,
     pub sha1: String,
     pub compliance_level: u32,
 }
@@ -74,8 +74,8 @@ pub struct GameVersionMetadata {
     pub inherits_from: Option<String>,
     #[serde(default)]
     pub jar: Option<String>,
-    pub release_time: DateTime<Utc>,
-    pub time: DateTime<Utc>,
+    pub release_time: Timestamp,
+    pub time: Timestamp,
 }
 
 /// Modern `arguments` block (`game` and `jvm` argument items).

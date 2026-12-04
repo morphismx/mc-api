@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -17,7 +17,7 @@ pub struct Category {
     pub url: Option<Url>,
     #[serde(default, deserialize_with = "deserialize_optional_url")]
     pub icon_url: Option<Url>,
-    pub date_modified: DateTime<Utc>,
+    pub date_modified: Timestamp,
     #[serde(default)]
     pub is_class: Option<bool>,
     #[serde(default)]

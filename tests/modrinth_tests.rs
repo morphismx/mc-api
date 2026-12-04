@@ -5,7 +5,7 @@ use mcapi::modrinth::ModrinthClient;
 #[cfg(feature = "modrinth-write")]
 use mcapi::modrinth::models::{
     AddGalleryImageRequest, CreateProjectRequest, CreateVersionRequest, ModifyGalleryImageRequest,
-    UploadFile,
+    RequestedStatus, ScheduleProjectRequest, ScheduleVersionRequest, UploadFile, VersionStatus,
 };
 use mcapi::modrinth::models::{
     Facet, FacetBuilder, FacetOperator, HashAlgorithm, LatestVersionsRequest, ModeratorMessage,
@@ -546,5 +546,15 @@ async fn modrinth_typed_moderator_message_payouts_and_non_idempotent_withdraw() 
         assert_eq!(mod_val["featured"], false);
         assert_eq!(mod_val["description"], "Updated");
         assert!(mod_val.get("title").is_none());
+
+        let schedule_ts: mcapi::reexports::jiff::Timestamp =
+            "2026-06-01T12:00:00Z".parse().unwrap();
+        let sched_proj = ScheduleProjectRequest::new(schedule_ts, RequestedStatus::Approved);
+        let sched_proj_val = serde_json::to_value(&sched_proj).unwrap();
+        assert_eq!(sched_proj_val["time"], "2026-06-01T12:00:00Z");
+
+        let sched_ver = ScheduleVersionRequest::new(schedule_ts, VersionStatus::Listed);
+        let sched_ver_val = serde_json::to_value(&sched_ver).unwrap();
+        assert_eq!(sched_ver_val["time"], "2026-06-01T12:00:00Z");
     }
 }

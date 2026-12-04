@@ -82,12 +82,12 @@ pub use uuid::McUuid;
 /// Re-exports of upstream dependency crates exposed in `mcapi` public types and signatures.
 ///
 /// Using these re-exports prevents Cargo semver/version-mismatch issues when callers accept
-/// or construct types such as [`reqwest::Client`], [`url::Url`], [`chrono::DateTime`],
+/// or construct types such as [`reqwest::Client`], [`url::Url`], [`jiff::Timestamp`],
 /// [`uuid::Uuid`], [`rsa::RsaPublicKey`], or [`serde_json::Value`].
 pub mod reexports {
     /// Re-export of the `uuid` crate used by [`McUuid`](crate::McUuid).
     pub use ::uuid;
-    /// Re-export of the `chrono` crate used for timestamps.
+    /// Re-export of the `jiff` crate used for timestamps.
     #[cfg(any(
         feature = "curseforge",
         feature = "modrinth",
@@ -103,7 +103,7 @@ pub mod reexports {
             feature = "java"
         )))
     )]
-    pub use chrono;
+    pub use jiff;
     /// Re-export of the `reqwest` crate used by [`HttpClient`](crate::HttpClient).
     #[cfg(feature = "http")]
     #[cfg_attr(docsrs, doc(cfg(feature = "http")))]

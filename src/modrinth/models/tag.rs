@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Category tag metadata returned by `GET /v2/tag/category`.
@@ -24,7 +24,7 @@ pub struct LoaderTag {
 pub struct GameVersionTag {
     pub version: String,
     pub version_type: String,
-    pub date: DateTime<Utc>,
+    pub date: Timestamp,
     pub major: bool,
 }
 

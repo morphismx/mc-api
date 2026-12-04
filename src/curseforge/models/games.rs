@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -13,7 +13,7 @@ pub struct Game {
     pub id: u32,
     pub name: String,
     pub slug: String,
-    pub date_modified: DateTime<Utc>,
+    pub date_modified: Timestamp,
     pub assets: GameAssets,
     pub status: CoreStatus,
     pub api_status: CoreApiStatus,

@@ -356,7 +356,7 @@ async fn piston_version_manifest_rules_and_bmclapi_assets() {
                         "id": "1.20.4",
                         "type": "release",
                         "url": format!("{base}/v1/packages/1.20.4.json"),
-                        "time": "2023-12-07T12:00:00Z",
+                        "time": "2023-12-07T12:00:00+00:00",
                         "releaseTime": "2023-12-07T12:00:00Z",
                         "sha1": "deadbeef",
                         "complianceLevel": 1
@@ -436,6 +436,12 @@ async fn piston_version_manifest_rules_and_bmclapi_assets() {
     let manifest = client.version_manifest().await.unwrap();
     assert_eq!(manifest.latest.release, "1.20.4");
     assert_eq!(manifest.versions[0].release_type, ReleaseType::Release);
+    assert_eq!(
+        manifest.versions[0].time,
+        "2023-12-07T12:00:00Z"
+            .parse::<mcapi::reexports::jiff::Timestamp>()
+            .unwrap()
+    );
 
     let meta = client
         .version_metadata(&manifest.versions[0])
