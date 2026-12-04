@@ -1,10 +1,10 @@
-use crate::util::{deserialize_optional_url, serialize_option_json};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::common::{MINECRAFT_GAME_ID, SortOrder, define_u8_enum};
 use super::files::{File, FileReleaseType};
+use crate::util::{deserialize_optional_url, serialize_option_json};
 
 /// A CurseForge mod/project returned by `/v1/mods/{modId}` and search endpoints.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -195,7 +195,6 @@ pub struct ModSearchQuery {
 }
 
 impl ModSearchQuery {
-    /// Creates a new search query scoped to `game_id`.
     pub fn new(game_id: u32) -> Self {
         Self {
             game_id,
@@ -214,9 +213,13 @@ impl ModSearchQuery {
         self
     }
 
-    /// Filters by a single category ID.
     pub fn category_id(mut self, category_id: u32) -> Self {
         self.category_id = Some(category_id);
+        self
+    }
+
+    pub fn category_ids(mut self, category_ids: impl IntoIterator<Item = u32>) -> Self {
+        self.category_ids = Some(category_ids.into_iter().collect());
         self
     }
 
@@ -226,31 +229,54 @@ impl ModSearchQuery {
         self
     }
 
-    /// Sets the free-text search query.
+    pub fn game_versions(
+        mut self,
+        game_versions: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.game_versions = Some(game_versions.into_iter().map(Into::into).collect());
+        self
+    }
+
     pub fn search_filter(mut self, filter: impl Into<String>) -> Self {
         self.search_filter = Some(filter.into());
         self
     }
 
-    /// Sets the sort field.
     pub fn sort_field(mut self, sort_field: ModsSearchSortField) -> Self {
         self.sort_field = Some(sort_field);
         self
     }
 
-    /// Sets the sort direction.
     pub fn sort_order(mut self, sort_order: SortOrder) -> Self {
         self.sort_order = Some(sort_order);
         self
     }
 
-    /// Filters by mod loader type.
     pub fn mod_loader_type(mut self, loader: ModLoaderType) -> Self {
         self.mod_loader_type = Some(loader);
         self
     }
 
-    /// Filters by exact project slug.
+    pub fn mod_loader_types(mut self, loaders: impl IntoIterator<Item = ModLoaderType>) -> Self {
+        self.mod_loader_types = Some(loaders.into_iter().collect());
+        self
+    }
+
+    pub fn game_version_type_id(mut self, game_version_type_id: u32) -> Self {
+        self.game_version_type_id = Some(game_version_type_id);
+        self
+    }
+
+    pub fn author_id(mut self, author_id: u32) -> Self {
+        self.author_id = Some(author_id);
+        self
+    }
+
+    pub fn primary_author_id(mut self, primary_author_id: u32) -> Self {
+        self.primary_author_id = Some(primary_author_id);
+        self
+    }
+
     pub fn slug(mut self, slug: impl Into<String>) -> Self {
         self.slug = Some(slug.into());
         self

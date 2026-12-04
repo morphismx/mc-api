@@ -8,9 +8,9 @@ use mcapi::yggdrasil::authlib_injector::AuthlibInjectorClient;
 use mcapi::yggdrasil::models::{
     AuthenticateRequest, RefreshRequest, SignoutRequest, SkinModel, TextureType, TokenPairRequest,
 };
-use mcapi::{Error, McUuid};
+use mcapi::{Error, HttpCore, McUuid};
 #[cfg(feature = "yggdrasil-authlib")]
-use mcapi::{HttpCore, Mirror, RewriteRule};
+use mcapi::{Mirror, RewriteRule};
 use serde_json::json;
 
 #[tokio::test]
@@ -156,6 +156,14 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
     );
 
     let client = YggdrasilClient::new(mock.base_url()).unwrap();
+    assert!(matches!(
+        YggdrasilClient::from_http(HttpCore::new().unwrap(), "example.com/yggdrasil"),
+        Err(Error::Url(_))
+    ));
+    assert!(matches!(
+        YggdrasilClient::from_http(HttpCore::new().unwrap(), "ftp://example.com/yggdrasil"),
+        Err(Error::InvalidInput(_))
+    ));
 
     let auth = client
         .authenticate(&AuthenticateRequest::new(
@@ -240,7 +248,7 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
     assert!(fetched.properties[0].signature.is_some());
 
     let looked_up = client
-        .lookup_profiles_by_names(&["Steve", "Nobody"])
+        .profiles_by_names(&["Steve", "Nobody"])
         .await
         .unwrap();
     assert_eq!(looked_up.len(), 1);
@@ -300,6 +308,11 @@ async fn ali_discovery_follows_header_and_metadata_endpoints() {
         doc.metadata.meta.server_name.as_deref(),
         Some("BlessingTest")
     );
+    assert!(
+        doc.metadata
+            .signature_public_key
+            .contains("BEGIN PUBLIC KEY")
+    );
 
     let req = AuthenticateRequest::new("user", "super-secret-pw", None, false);
     assert!(!format!("{req:?}").contains("super-secret-pw"));
@@ -308,6 +321,44 @@ async fn ali_discovery_follows_header_and_metadata_endpoints() {
         .await
         .unwrap_err();
     assert!(matches!(downgrade_err, Error::InvalidAliLocation));
+
+    // A <-> B ALI cycle must fail immediately instead of stopping silently after 5 hops
+    let cycle_mock = MockServer::start().await;
+    let cycle_base = cycle_mock.base_url();
+    cycle_mock.on_get("/a", |_| {
+        MockResponse::text(200, "a").with_header("X-Authlib-Injector-API-Location", "/b")
+    });
+    cycle_mock.on_get("/b", |_| {
+        MockResponse::text(200, "b").with_header("X-Authlib-Injector-API-Location", "/a")
+    });
+    let cycle_err = YggdrasilClient::discover(&format!("{cycle_base}/a"))
+        .await
+        .unwrap_err();
+    assert!(matches!(cycle_err, Error::InvalidAliLocation));
+    assert_eq!(cycle_mock.recorded_requests().len(), 2);
+
+    // >5 hops without converging must fail rather than accepting an unverified hop
+    let chain_mock = MockServer::start().await;
+    let chain_base = chain_mock.base_url();
+    for i in 0..6 {
+        let next = format!("/hop{}", i + 1);
+        chain_mock.on_get(format!("/hop{i}"), move |_| {
+            MockResponse::text(200, "hop").with_header("X-Authlib-Injector-API-Location", &next)
+        });
+    }
+    let chain_err = YggdrasilClient::discover(&format!("{chain_base}/hop0"))
+        .await
+        .unwrap_err();
+    assert!(matches!(chain_err, Error::InvalidAliLocation));
+
+    // Invalid bearer token characters return Error::InvalidHeader instead of panicking
+    let client = YggdrasilClient::new(format!("{base}/api/yggdrasil")).unwrap();
+    let header_err = client
+        .authed("bad\ntoken")
+        .delete_texture(McUuid::offline_player("Steve"), TextureType::Skin)
+        .await
+        .unwrap_err();
+    assert!(matches!(header_err, Error::InvalidHeader(_)));
 }
 
 #[cfg(feature = "yggdrasil-authlib")]
@@ -336,6 +387,15 @@ async fn authlib_injector_client_and_bmclapi_mirror() {
     )]);
     let ali = AuthlibInjectorClient::from_http(
         HttpCore::builder().mirror(custom_mirror).build().unwrap(),
+    );
+    assert_eq!(
+        ali.http()
+            .mirror()
+            .rewrite_url("https://authlib-injector.yushi.moe/artifact/latest.json"),
+        format!(
+            "{}/mirrors/authlib-injector/artifact/latest.json",
+            mock.base_url()
+        )
     );
     let latest = ali.latest().await.unwrap();
     assert_eq!(latest.build_number, 52);

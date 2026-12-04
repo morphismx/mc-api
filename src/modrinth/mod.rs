@@ -1,6 +1,10 @@
 //! Modrinth Labrinth v2 REST API client (public search/version/hash lookups
-//! plus authenticated creator/team/user management).
+//! and authenticated reads, plus optional creator/team/user write APIs gated
+//! behind `modrinth-write`).
+//!
+//! Reference spec: <https://docs.modrinth.com/api/>.
 
+mod misc;
 pub mod models;
 mod projects;
 mod tags;
@@ -9,11 +13,15 @@ mod users;
 mod version_files;
 mod versions;
 
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
+#[cfg(feature = "modrinth-write")]
+use reqwest::header::CONTENT_TYPE;
+use reqwest::header::{AUTHORIZATION, HeaderValue};
+#[cfg(feature = "modrinth-write")]
 use reqwest::multipart::{Form, Part};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+#[cfg(feature = "modrinth-write")]
 use self::models::UploadFile;
 use crate::error::{Error, Result};
 use crate::http::HttpCore;
@@ -21,8 +29,7 @@ use crate::util::{define_authed, encode_path_segment, trim_trailing_slash};
 
 pub const DEFAULT_BASE_URL: &str = "https://api.modrinth.com";
 
-/// Validates a Modrinth ID or slug (`^[\w!@$()`.+,"\-']{3,64}$`) per
-/// <https://docs.modrinth.com/api/>.
+/// Validates a Modrinth ID or slug (`^[\w!@$()`.+,"\-']{3,64}$`).
 pub fn is_valid_id_or_slug(value: &str) -> bool {
     let len = value.len();
     if !(3..=64).contains(&len) {
@@ -51,7 +58,9 @@ pub(crate) fn check_id_or_slug(value: &str) -> Result<()> {
     if is_valid_id_or_slug(value) {
         Ok(())
     } else {
-        Err(Error::InvalidIdOrSlug(value.to_string()))
+        Err(Error::InvalidInput(format!(
+            "invalid Modrinth project/version/user ID or slug: {value}"
+        )))
     }
 }
 
@@ -60,7 +69,7 @@ pub(crate) fn encode_id_or_slug(value: &str) -> Result<String> {
     encode_path_segment(value)
 }
 
-/// Async client for the Modrinth Labrinth v2 REST API (<https://docs.modrinth.com/api/>).
+/// Async client for the Modrinth Labrinth v2 REST API.
 ///
 /// Authenticated operations via [`ModrinthClient::authed`] always bypass [`crate::Mirror`]
 /// rewriting and send requests directly to `base_url` so tokens are never exposed to
@@ -72,15 +81,19 @@ pub struct ModrinthClient {
 }
 
 impl ModrinthClient {
+    /// Creates a new [`ModrinthClient`] using the default [`HttpCore`] configuration.
+    pub fn new() -> Result<Self> {
+        Ok(Self::from_http(HttpCore::new()?))
+    }
+
     /// Creates a new [`ModrinthClient`] with an explicit `User-Agent`
     /// (Modrinth recommends `org/app/version (contact)`).
-    pub fn new(user_agent: impl Into<String>) -> Result<Self> {
+    pub fn with_user_agent(user_agent: impl Into<String>) -> Result<Self> {
         Ok(Self::from_http(
             HttpCore::builder().user_agent(user_agent).build()?,
         ))
     }
 
-    /// Creates a new [`ModrinthClient`] sharing an existing [`HttpCore`].
     pub fn from_http(http: HttpCore) -> Self {
         Self {
             base_url: DEFAULT_BASE_URL.to_string(),
@@ -99,12 +112,10 @@ impl ModrinthClient {
         Authed::new(self, token)
     }
 
-    /// Returns the configured base URL.
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
 
-    /// Returns the underlying shared [`HttpCore`].
     pub fn http(&self) -> &HttpCore {
         &self.http
     }
@@ -147,27 +158,6 @@ impl ModrinthClient {
         let ids_json = serde_json::to_string(ids)?;
         self.get_json_query(path, &[("ids", ids_json)]).await
     }
-
-    pub(crate) async fn get_by_ids_chunked<T: DeserializeOwned>(
-        &self,
-        path: &str,
-        ids: &[&str],
-        chunk_size: usize,
-    ) -> Result<Vec<T>> {
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        for id in ids {
-            check_id_or_slug(id)?;
-        }
-        let mut all = Vec::with_capacity(ids.len());
-        for chunk in ids.chunks(chunk_size.max(1)) {
-            let ids_json = serde_json::to_string(chunk)?;
-            let batch: Vec<T> = self.get_json_query(path, &[("ids", ids_json)]).await?;
-            all.extend(batch);
-        }
-        Ok(all)
-    }
 }
 
 define_authed!(ModrinthClient);
@@ -179,25 +169,43 @@ impl<'a> Authed<'a> {
         Ok(val)
     }
 
-    pub(crate) async fn send_authed<F>(&self, path: &str, mut build: F) -> Result<reqwest::Response>
+    async fn send_authed_inner<F>(
+        &self,
+        path: &str,
+        idempotent: bool,
+        mut build: F,
+    ) -> Result<reqwest::Response>
     where
         F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
     {
         let url = self.client.v2(path);
         let auth = self.auth_header()?;
-        self.client
-            .http
-            .send_direct(&url, |client, target| {
-                build(client, target).header(AUTHORIZATION, auth.clone())
-            })
-            .await
+        let req_fn = |client: &reqwest::Client, target: &str| {
+            build(client, target).header(AUTHORIZATION, auth.clone())
+        };
+        if idempotent {
+            self.client.http.send_direct_idempotent(&url, req_fn).await
+        } else {
+            self.client.http.send_direct(&url, req_fn).await
+        }
+    }
+
+    #[cfg(feature = "modrinth-write")]
+    pub(crate) async fn send_authed<F>(&self, path: &str, build: F) -> Result<reqwest::Response>
+    where
+        F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+    {
+        self.send_authed_inner(path, false, build).await
     }
 
     pub(crate) async fn get_authed_json<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
-        let resp = self.send_authed(path, |c, t| c.get(t)).await?;
+        let resp = self.send_authed_inner(path, true, |c, t| c.get(t)).await?;
         Ok(resp.json().await?)
     }
+}
 
+#[cfg(feature = "modrinth-write")]
+impl<'a> Authed<'a> {
     pub(crate) async fn post_authed_empty<B: Serialize + ?Sized>(
         &self,
         path: &str,

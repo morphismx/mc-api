@@ -3,11 +3,13 @@ mod common;
 use common::{MockResponse, MockServer};
 use mcapi::loaders::models::{
     ForgeArtifactVersion, ForgePromotions, LoaderMainClass, NeoForgeVersion,
+    build_maven_artifact_url,
 };
 use mcapi::loaders::{
-    LoadersClient, fabric_server_jar_url, forge_installer_url, neoforge_installer_url,
+    LoadersClient, fabric_server_jar_url, forge_installer_url, forge_installer_url_with_branch,
+    neoforge_installer_url,
 };
-use mcapi::{HttpCore, Mirror, ResiliencePolicy, RewriteRule};
+use mcapi::{Error, HttpCore, Mirror, ResiliencePolicy, RewriteRule};
 use serde_json::json;
 
 #[test]
@@ -25,7 +27,7 @@ fn neoforge_mc_version_matching_handles_1_21_legacy_and_26_1() {
 }
 
 #[tokio::test]
-async fn loaders_fabric_quilt_forge_neoforge_and_optifine_endpoints() {
+async fn loaders_fabric_quilt_forge_neoforge_and_liteloader_endpoints() {
     let mock = MockServer::start().await;
 
     mock.on_route(
@@ -130,17 +132,6 @@ async fn loaders_fabric_quilt_forge_neoforge_and_optifine_endpoints() {
         },
     );
 
-    mock.on_get("/optifine/1.20.1", |_| {
-        MockResponse::json(
-            200,
-            &json!([{
-                "mcversion": "1.20.1",
-                "patch": "I6",
-                "type": "HD_U",
-                "filename": "OptiFine_1.20.1_HD_U_I6.jar"
-            }]),
-        )
-    });
     mock.on_route(
         Some("GET".into()),
         "/v2/versions/loader/1.14.2%20Pre-Release%204",
@@ -173,7 +164,7 @@ async fn loaders_fabric_quilt_forge_neoforge_and_optifine_endpoints() {
     let client = LoadersClient::new().unwrap().with_base_url(mock.base_url());
 
     let fabric_prof = client
-        .fabric_client_profile_json("1.20.1", "0.15.11")
+        .fabric_client_profile("1.20.1", "0.15.11")
         .await
         .unwrap();
     assert_eq!(
@@ -183,7 +174,7 @@ async fn loaders_fabric_quilt_forge_neoforge_and_optifine_endpoints() {
         ))
     );
 
-    let quilt_loaders = client.quilt_loaders_for_game("1.20.1").await.unwrap();
+    let quilt_loaders = client.quilt_loaders_for_mc("1.20.1").await.unwrap();
     assert_eq!(quilt_loaders[0].loader.version, "0.26.0");
 
     let forge_1_20_1 = client.forge_versions_for_mc("1.20.1").await.unwrap();
@@ -200,17 +191,8 @@ async fn loaders_fabric_quilt_forge_neoforge_and_optifine_endpoints() {
     let nf_1_21_1 = client.neoforge_versions_for_mc("1.21.1").await.unwrap();
     assert_eq!(nf_1_21_1.len(), 2);
 
-    let optifine = client.optifine_versions("1.20.1").await.unwrap();
-    assert_eq!(
-        optifine[0]
-            .bmclapi_download_url("https://bmclapi2.bangbang93.com")
-            .unwrap()
-            .as_str(),
-        "https://bmclapi2.bangbang93.com/optifine/1.20.1/HD_U/I6"
-    );
-
     let pre = client
-        .fabric_loaders_for_game("1.14.2 Pre-Release 4")
+        .fabric_loaders_for_mc("1.14.2 Pre-Release 4")
         .await
         .unwrap();
     assert!(pre.is_empty());
@@ -337,14 +319,55 @@ async fn loaders_xml_parse_failure_on_mirror_falls_back_to_official() {
             official_srv.base_url(),
             mirror_srv.base_url(),
         )]))
-        .resilience(ResiliencePolicy {
-            fallback_to_official: true,
-            ..Default::default()
-        })
+        .resilience(ResiliencePolicy::new().fallback_to_official(true))
         .build()
         .unwrap();
     let client = LoadersClient::from_http(http).with_base_url(official_srv.base_url());
     let versions = client.forge_versions_for_mc("1.20.1").await.unwrap();
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].forge_version, "47.3.0");
+}
+
+#[test]
+fn forge_and_maven_url_builders_encode_once_and_validate_inputs() {
+    let url =
+        forge_installer_url_with_branch("1.14.2 Pre-Release 4", "26.0.1", Some("pre+1")).unwrap();
+    let raw = url.as_str();
+    assert!(raw.contains("1.14.2%20Pre-Release%204-26.0.1-pre%2B1"));
+    assert!(!raw.contains("%2520"));
+    assert!(!raw.contains("%252B"));
+
+    assert!(matches!(
+        forge_installer_url("", "47.3.0"),
+        Err(Error::InvalidInput(_))
+    ));
+    assert!(matches!(
+        forge_installer_url("1.20.1", ""),
+        Err(Error::InvalidInput(_))
+    ));
+
+    for bad_group in [
+        "",
+        "net..forge",
+        ".net.forge",
+        "net.forge.",
+        "net/forge",
+        "net\\forge",
+        "..",
+    ] {
+        assert!(
+            matches!(
+                build_maven_artifact_url(
+                    "https://maven.example.com",
+                    bad_group,
+                    "mod",
+                    "1.0.0",
+                    None,
+                    "jar"
+                ),
+                Err(Error::InvalidInput(_))
+            ),
+            "expected InvalidInput for group_id={bad_group:?}"
+        );
+    }
 }

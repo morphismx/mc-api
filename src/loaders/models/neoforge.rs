@@ -1,4 +1,3 @@
-use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::error::Result;
@@ -17,7 +16,7 @@ impl NeoForgeVersion {
 
     /// Returns `true` if this NeoForge version targets `mc_version`.
     ///
-    /// Mapping rules (<https://neoforged.net/>):
+    /// Mapping rules:
     /// - `"1.20.1"` -> `"1.20.1-*"` or `"47.1.*"` (legacy artifact)
     /// - `"1.<minor>[.<patch>]"` -> `"<minor>.<patch|0>.*"` (e.g. `"1.21"` -> `"21.0.*"`, `"1.21.1"` -> `"21.1.*"`)
     /// - `"<year>.<drop>[.<hotfix>]"` (Minecraft 26.1+ year-based versions) -> `"<year>.<drop>.<hotfix|0>.*"`
@@ -110,17 +109,4 @@ impl NeoForgeVersion {
     pub fn installer_url(&self) -> Result<Url> {
         crate::loaders::neoforge_installer_url(&self.raw)
     }
-}
-
-/// NeoForge build entry returned by BMCLAPI `/neoforge/list/{mcversion}`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BmclapiNeoForgeEntry {
-    #[serde(rename = "_id", default)]
-    pub id: Option<String>,
-    pub raw_version: String,
-    pub version: String,
-    pub mcversion: String,
-    #[serde(default)]
-    pub installer_path: Option<String>,
 }

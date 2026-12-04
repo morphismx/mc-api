@@ -74,14 +74,7 @@ impl LoaderLibrary {
         let artifact = parts.next()?;
         let version = parts.next()?;
         let classifier = parts.next();
-        if parts.next().is_some()
-            || group.is_empty()
-            || group.contains('/')
-            || group.contains('\\')
-            || group
-                .split('.')
-                .any(|s| s.is_empty() || s == "." || s == "..")
-        {
+        if parts.next().is_some() {
             return None;
         }
         super::maven::build_maven_artifact_url(base, group, artifact, version, classifier, ext).ok()

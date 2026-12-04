@@ -1,10 +1,11 @@
-use reqwest::header::ACCEPT;
+use reqwest::header::{ACCEPT, AUTHORIZATION};
 use reqwest::multipart::{Form, Part};
 use serde::Serialize;
 
 use super::models::{BlessingEnvelope, TextureModel, UploadTextureRequest, UploadedTexture};
 use super::{ACCEPT_JSON, Authed, NameBody, unwrap_envelope};
 use crate::error::Result;
+use crate::http::bearer_header;
 
 #[derive(Serialize)]
 struct ModelBody {
@@ -20,11 +21,10 @@ struct PrivacyBody {
 impl<'a> Authed<'a> {
     /// Uploads a new skin or cape PNG texture via multipart `POST /api/skinlib`.
     ///
-    /// Laravel's `boolean` validation rule accepts `"1"` / `"0"` for multipart form strings
-    /// (<https://blessing.netlify.app/dev/api.html>).
+    /// Laravel's `boolean` validation rule accepts `"1"` / `"0"` for multipart form strings.
     pub async fn upload_texture(&self, req: UploadTextureRequest) -> Result<UploadedTexture> {
         let url = self.client.api("/skinlib");
-        let token = self.token;
+        let auth = bearer_header(self.token)?;
         let texture_type = req.texture_type.as_str();
         let public = if req.public { "1" } else { "0" };
 
@@ -44,7 +44,7 @@ impl<'a> Authed<'a> {
                 client
                     .post(target)
                     .header(ACCEPT, ACCEPT_JSON)
-                    .bearer_auth(token)
+                    .header(AUTHORIZATION, auth)
                     .multipart(form)
             })
             .await?;

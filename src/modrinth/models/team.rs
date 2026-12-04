@@ -18,6 +18,8 @@ pub struct TeamMember {
 }
 
 /// Patch payload for `PATCH /v2/team/{id}/members/{id|username}`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ModifyTeamMemberRequest {
     #[serde(skip_serializing_if = "Option::is_none")]

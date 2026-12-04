@@ -72,28 +72,3 @@ impl ForgeArtifactVersion {
         )
     }
 }
-
-/// Forge build entry returned by BMCLAPI `/forge/minecraft/{mcversion}`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct BmclapiForgeEntry {
-    #[serde(rename = "_id", default)]
-    pub id: Option<String>,
-    pub build: u32,
-    pub mcversion: String,
-    pub version: String,
-    #[serde(default)]
-    pub branch: Option<String>,
-    #[serde(default)]
-    pub modified: Option<String>,
-    #[serde(default)]
-    pub files: Vec<BmclapiForgeFile>,
-}
-
-/// Individual downloadable artifact entry inside [`BmclapiForgeEntry`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct BmclapiForgeFile {
-    pub format: String,
-    pub category: String,
-    #[serde(default)]
-    pub hash: Option<String>,
-}

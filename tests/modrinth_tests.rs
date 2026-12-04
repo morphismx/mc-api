@@ -2,12 +2,13 @@ mod common;
 
 use common::{MockResponse, MockServer};
 use mcapi::modrinth::ModrinthClient;
+#[cfg(feature = "modrinth-write")]
+use mcapi::modrinth::models::{CreateProjectRequest, CreateVersionRequest, UploadFile};
 use mcapi::modrinth::models::{
-    CreateProjectRequest, CreateVersionData, Facet, FacetBuilder, FacetOperator, HashAlgorithm,
-    LatestVersionsBody, ProjectType, SearchIndex, SearchQuery, SideSupport, UploadFile,
-    VersionType,
+    Facet, FacetBuilder, FacetOperator, HashAlgorithm, LatestVersionsRequest, ModeratorMessage,
+    Project, ProjectType, SearchIndex, SearchQuery, SideSupport, VersionListQuery, VersionType,
 };
-use mcapi::{Error, HttpCore, Mirror, RewriteRule};
+use mcapi::{Error, HttpCore, Mirror, ResiliencePolicy, RewriteRule};
 use serde_json::json;
 
 fn sample_project_json(id: &str, slug: &str) -> serde_json::Value {
@@ -121,6 +122,18 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
     });
 
     let sha1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    mock.on_get_prefix(format!("/v2/version_file/{sha1}"), {
+        let v = ver.clone();
+        move |req| {
+            assert!(req.path.contains("algorithm=sha1"));
+            if req.path.contains("multiple=true") {
+                MockResponse::json(200, &json!([v]))
+            } else {
+                MockResponse::json(200, &v)
+            }
+        }
+    });
+
     mock.on_post("/v2/version_files/update", {
         let v = ver.clone();
         move |req| {
@@ -142,7 +155,7 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
         )
     });
 
-    let client = ModrinthClient::new("mcapi-test/0.1")
+    let client = ModrinthClient::with_user_agent("mcapi-test/0.1")
         .unwrap()
         .with_base_url(mock.base_url());
 
@@ -158,11 +171,11 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
         .unwrap();
     assert_eq!(search.hits[0].slug, "sodium");
 
-    let project = client.get_project("sodium").await.unwrap();
+    let project = client.project("sodium").await.unwrap();
     assert_eq!(project.id, "AANobbMI");
 
     let updates = client
-        .get_latest_versions_from_hashes(&LatestVersionsBody {
+        .latest_versions_from_hashes(&LatestVersionsRequest {
             hashes: vec![sha1.to_string()],
             algorithm: HashAlgorithm::Sha1,
             loaders: vec!["fabric".to_string()],
@@ -172,19 +185,39 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
         .unwrap();
     assert_eq!(updates[sha1].id, "ver00001");
 
-    let loaders = client.list_loaders().await.unwrap();
+    let single = client
+        .version_from_hash(sha1, HashAlgorithm::Sha1)
+        .await
+        .unwrap();
+    assert_eq!(single.id, "ver00001");
+
+    let multi = client
+        .versions_from_hash(sha1, HashAlgorithm::Sha1)
+        .await
+        .unwrap();
+    assert_eq!(multi.len(), 1);
+    assert_eq!(multi[0].id, "ver00001");
+
+    let loaders = client.loaders().await.unwrap();
     assert_eq!(loaders[0].name, "fabric");
 
     // Client-side validation rejects invalid SHA1 before hitting network
     let bad = client
-        .get_version_from_hash("not-a-sha1", HashAlgorithm::Sha1, None)
+        .version_from_hash("not-a-sha1", HashAlgorithm::Sha1)
         .await
         .unwrap_err();
-    assert!(matches!(bad, Error::InvalidHash { .. }));
+    assert!(matches!(bad, Error::InvalidInput(ref msg) if msg.contains("hash")));
+
+    let bad_multi = client
+        .versions_from_hash("not-a-sha1", HashAlgorithm::Sha1)
+        .await
+        .unwrap_err();
+    assert!(matches!(bad_multi, Error::InvalidInput(ref msg) if msg.contains("hash")));
 }
 
+#[cfg(feature = "modrinth-write")]
 #[tokio::test]
-async fn modrinth_authed_creator_multipart_and_rate_limit() {
+async fn modrinth_authed_creator_multipart_and_mime_validation() {
     let mock = MockServer::start().await;
     let proj = sample_project_json("NEWPROJ1", "my-mod");
     let ver = sample_version_json("NEWVER01", "NEWPROJ1");
@@ -202,11 +235,6 @@ async fn modrinth_authed_creator_multipart_and_rate_limit() {
         let body = req.body_text();
         assert!(body.contains("file0"));
         MockResponse::json(200, &ver)
-    });
-
-    mock.on_get("/v2/user", |req| {
-        assert_eq!(req.header("authorization"), Some("mrp_secret_token"));
-        MockResponse::text(429, "rate limited").with_header("X-Ratelimit-Reset", "12")
     });
 
     let client = ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(mock.base_url());
@@ -240,7 +268,7 @@ async fn modrinth_authed_creator_multipart_and_rate_limit() {
 
     let created_ver = authed
         .create_version(
-            &CreateVersionData {
+            &CreateVersionRequest {
                 name: "1.0.0".to_string(),
                 version_number: "1.0.0".to_string(),
                 changelog: None,
@@ -268,19 +296,10 @@ async fn modrinth_authed_creator_multipart_and_rate_limit() {
         .unwrap();
     assert_eq!(created_ver.id, "NEWVER01");
 
-    let rate_err = authed.get_current_user().await.unwrap_err();
-    assert!(matches!(
-        rate_err,
-        Error::RateLimitExceeded {
-            retry_after_secs: 12,
-            ..
-        }
-    ));
-
     // Invalid mime type must fail explicitly instead of uploading 0 bytes
     let mime_err = authed
         .create_version(
-            &CreateVersionData {
+            &CreateVersionRequest {
                 name: "1.0.0".to_string(),
                 version_number: "1.0.0".to_string(),
                 changelog: None,
@@ -306,7 +325,7 @@ async fn modrinth_authed_creator_multipart_and_rate_limit() {
 }
 
 #[tokio::test]
-async fn modrinth_authed_bypasses_mirror_and_encodes_version_number() {
+async fn modrinth_authed_bypasses_mirror_rate_limit_and_encodes_version_number() {
     let mirror_srv = MockServer::start().await;
     let official_srv = MockServer::start().await;
     let ver = sample_version_json("ver00001", "sodium");
@@ -316,9 +335,17 @@ async fn modrinth_authed_bypasses_mirror_and_encodes_version_number() {
         "/v2/project/sodium/version/1.0.0%2Bfabric",
         move |_| MockResponse::json(200, &ver),
     );
-    official_srv.on_post("/v2/project/sodium/follow", |req| {
+    official_srv.on_get("/v2/user", |req| {
         assert_eq!(req.header("authorization"), Some("mrp_secret"));
-        MockResponse::empty(204)
+        MockResponse::json(
+            200,
+            &json!({
+                "id": "user0001",
+                "username": "jellysquid3",
+                "created": "2020-07-01T00:00:00Z",
+                "role": "developer"
+            }),
+        )
     });
 
     let http = HttpCore::builder()
@@ -330,22 +357,54 @@ async fn modrinth_authed_bypasses_mirror_and_encodes_version_number() {
         .unwrap();
     let client = ModrinthClient::from_http(http).with_base_url(official_srv.base_url());
 
-    // Public read uses mirror; check official works when mirror isn't hit for direct authed call
-    client
-        .authed("mrp_secret")
-        .follow_project("sodium")
-        .await
-        .unwrap();
+    // Authenticated read bypasses mirror
+    let user = client.authed("mrp_secret").current_user().await.unwrap();
+    assert_eq!(user.id, "user0001");
     assert!(mirror_srv.recorded_requests().is_empty());
     assert_eq!(official_srv.recorded_requests().len(), 1);
+
+    #[cfg(feature = "modrinth-write")]
+    {
+        official_srv.on_post("/v2/project/sodium/follow", |req| {
+            assert_eq!(req.header("authorization"), Some("mrp_secret"));
+            MockResponse::empty(204)
+        });
+        client
+            .authed("mrp_secret")
+            .follow_project("sodium")
+            .await
+            .unwrap();
+        assert!(mirror_srv.recorded_requests().is_empty());
+    }
 
     let direct_client =
         ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(official_srv.base_url());
     let v = direct_client
-        .get_project_version("sodium", "1.0.0+fabric")
+        .project_version("sodium", "1.0.0+fabric")
         .await
         .unwrap();
     assert_eq!(v.id, "ver00001");
+
+    // Rate-limit header parsing on authenticated read
+    let rate_srv = MockServer::start().await;
+    rate_srv.on_get("/v2/user", |req| {
+        assert_eq!(req.header("authorization"), Some("mrp_secret_token"));
+        MockResponse::text(429, "rate limited").with_header("X-Ratelimit-Reset", "12")
+    });
+    let rate_client =
+        ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(rate_srv.base_url());
+    let rate_err = rate_client
+        .authed("mrp_secret_token")
+        .current_user()
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        rate_err,
+        Error::RateLimitExceeded {
+            retry_after_secs: Some(12),
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -359,61 +418,54 @@ fn forward_compatible_unknown_string_enums_deserialize() {
 }
 
 #[tokio::test]
-async fn chunked_project_lookup() {
+async fn batch_project_lookup() {
     let mock = MockServer::start().await;
-    mock.enqueue(MockResponse::json(
-        200,
-        &json!([sample_project_json("AANobbMI", "sodium")]),
-    ));
-    mock.enqueue(MockResponse::json(
-        200,
-        &json!([sample_project_json("P7dR8mSH", "fabric-api")]),
-    ));
+    mock.on_get_prefix("/v2/projects", |_| {
+        MockResponse::json(
+            200,
+            &json!([
+                sample_project_json("AANobbMI", "sodium"),
+                sample_project_json("P7dR8mSH", "fabric-api")
+            ]),
+        )
+    });
     let client = ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(mock.base_url());
-    let projects = client
-        .get_projects_chunked(&["AANobbMI", "P7dR8mSH"], 1)
-        .await
-        .unwrap();
+    let projects = client.projects(&["AANobbMI", "P7dR8mSH"]).await.unwrap();
     assert_eq!(projects.len(), 2);
-    assert_eq!(mock.recorded_requests().len(), 2);
 }
 
 #[tokio::test]
-async fn chunked_hash_lookup_and_version_primary_file() {
+async fn batch_hash_lookup_and_version_primary_file() {
     let mock = MockServer::start().await;
     let h1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     let h2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    mock.enqueue(MockResponse::json(
-        200,
-        &json!({ h1: sample_version_json("ver00001", "AANobbMI") }),
-    ));
-    mock.enqueue(MockResponse::json(
-        200,
-        &json!({ h2: sample_version_json("ver00002", "P7dR8mSH") }),
-    ));
+    mock.on_post("/v2/version_files", |_| {
+        MockResponse::json(
+            200,
+            &json!({
+                h1: sample_version_json("ver00001", "AANobbMI"),
+                h2: sample_version_json("ver00002", "P7dR8mSH")
+            }),
+        )
+    });
 
     let client = ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(mock.base_url());
-    let empty = client
-        .get_versions_from_hashes_chunked(&[], HashAlgorithm::Sha1, 100)
-        .await
-        .unwrap();
-    assert!(empty.is_empty());
-    assert!(mock.recorded_requests().is_empty());
 
     // Invalid hash rejected before hitting network
     assert!(matches!(
         client
-            .get_versions_from_hashes_chunked(&["not-a-hash"], HashAlgorithm::Sha1, 10)
+            .versions_from_hashes(&["not-a-hash"], HashAlgorithm::Sha1)
             .await
             .unwrap_err(),
-        Error::InvalidHash { .. }
+        Error::InvalidInput(ref msg) if msg.contains("hash")
     ));
+    assert!(mock.recorded_requests().is_empty());
 
     let map = client
-        .get_versions_from_hashes_chunked(&[h1, h2], HashAlgorithm::Sha1, 1)
+        .versions_from_hashes(&[h1, h2], HashAlgorithm::Sha1)
         .await
         .unwrap();
-    assert_eq!(mock.recorded_requests().len(), 2);
+    assert_eq!(mock.recorded_requests().len(), 1);
     assert_eq!(map[h1].id, "ver00001");
     assert_eq!(map[h2].id, "ver00002");
 
@@ -435,4 +487,69 @@ async fn chunked_hash_lookup_and_version_primary_file() {
     assert_eq!(v.primary_file().unwrap().filename, "sources.jar");
     v.files.clear();
     assert!(v.primary_file().is_none());
+}
+
+#[tokio::test]
+async fn modrinth_typed_moderator_message_payouts_and_non_idempotent_withdraw() {
+    let mut proj_json = sample_project_json("MODMSG01", "mod-msg");
+    proj_json["moderator_message"] = json!({
+        "message": "Approved after review",
+        "body": "Everything looks good"
+    });
+    let proj: Project = serde_json::from_value(proj_json).unwrap();
+    assert_eq!(
+        proj.moderator_message,
+        Some(ModeratorMessage {
+            message: "Approved after review".to_string(),
+            body: Some("Everything looks good".to_string()),
+        })
+    );
+
+    let mock = MockServer::start().await;
+    mock.on_get("/v2/user/user0001/payouts", |req| {
+        assert_eq!(req.header("authorization"), Some("mrp_secret"));
+        MockResponse::json(
+            200,
+            &json!({
+                "all_time": "42.50",
+                "last_month": "10.00",
+                "payouts": [{
+                    "created": "2026-01-01T00:00:00Z",
+                    "amount": 10.0,
+                    "status": "success"
+                }]
+            }),
+        )
+    });
+
+    let http = HttpCore::builder()
+        .resilience(ResiliencePolicy::new().retry_5xx(true).max_retries(2))
+        .build()
+        .unwrap();
+    let client = ModrinthClient::from_http(http).with_base_url(mock.base_url());
+    let authed = client.authed("mrp_secret");
+
+    let history = authed.user_payouts("user0001").await.unwrap();
+    assert_eq!(history.all_time, "42.50");
+    assert_eq!(history.payouts.len(), 1);
+    assert_eq!(history.payouts[0].amount, 10.0);
+    assert_eq!(history.payouts[0].status, "success");
+
+    let v_query = VersionListQuery::new()
+        .loaders(["fabric"])
+        .game_versions(["1.20.1"])
+        .featured(true);
+    let q_val = serde_json::to_value(&v_query).unwrap();
+    assert_eq!(q_val["loaders"], "[\"fabric\"]");
+    assert_eq!(q_val["game_versions"], "[\"1.20.1\"]");
+    assert_eq!(q_val["featured"], true);
+
+    #[cfg(feature = "modrinth-write")]
+    {
+        mock.enqueue(MockResponse::text(502, "bad gateway"));
+        let err = authed.withdraw_payout("user0001", 10.0).await.unwrap_err();
+        assert!(matches!(err, Error::ApiStatus { status: 502, .. }));
+        // 1 GET (/payouts) + 1 POST (/payouts) — must NOT replay withdraw_payout on 502
+        assert_eq!(mock.recorded_requests().len(), 2);
+    }
 }

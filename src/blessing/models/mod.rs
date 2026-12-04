@@ -3,7 +3,8 @@ pub mod csl;
 pub mod skinlib;
 pub mod user;
 
-pub use common::{BlessingEnvelope, PaginatedList};
+pub(crate) use common::BlessingEnvelope;
+pub use common::PaginatedList;
 pub use csl::CslProfile;
 pub use skinlib::{
     ClosetCategory, ClosetItem, SkinlibFilter, SkinlibItem, SkinlibListQuery, SkinlibSort,

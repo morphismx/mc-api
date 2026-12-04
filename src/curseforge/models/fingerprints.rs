@@ -35,7 +35,8 @@ pub struct FingerprintMatch {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderFingerprint {
-    pub foldername: String,
+    #[serde(rename = "foldername")]
+    pub folder_name: String,
     pub fingerprints: Vec<u32>,
 }
 

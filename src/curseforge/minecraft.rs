@@ -20,7 +20,7 @@ struct ModLoadersQuery<'a> {
 
 impl CurseForgeClient {
     /// Lists all Minecraft game versions via `GET /v1/minecraft/version`.
-    pub async fn get_minecraft_versions(
+    pub async fn minecraft_versions(
         &self,
         sort_descending: Option<bool>,
     ) -> Result<Vec<MinecraftGameVersion>> {
@@ -29,14 +29,14 @@ impl CurseForgeClient {
     }
 
     /// Fetches details for a specific Minecraft version via `GET /v1/minecraft/version/{version}`.
-    pub async fn get_minecraft_version(&self, game_version: &str) -> Result<MinecraftGameVersion> {
+    pub async fn minecraft_version(&self, game_version: &str) -> Result<MinecraftGameVersion> {
         let encoded = encode_path_segment(game_version)?;
         self.get_data(&format!("/v1/minecraft/version/{encoded}"))
             .await
     }
 
     /// Lists Minecraft mod loader index entries via `GET /v1/minecraft/modloader`.
-    pub async fn get_minecraft_modloaders(
+    pub async fn minecraft_modloaders(
         &self,
         version: Option<&str>,
         include_all: Option<bool>,
@@ -53,7 +53,7 @@ impl CurseForgeClient {
 
     /// Fetches details for a specific Minecraft mod loader via
     /// `GET /v1/minecraft/modloader/{modLoaderName}`.
-    pub async fn get_minecraft_modloader(
+    pub async fn minecraft_modloader(
         &self,
         mod_loader_name: &str,
     ) -> Result<MinecraftModLoaderVersion> {

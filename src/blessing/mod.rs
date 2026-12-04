@@ -1,4 +1,6 @@
 //! Blessing Skin / LittleSkin v6 REST API and CustomSkinLoader (`CustomSkinAPI`) client.
+//!
+//! Reference spec: <https://blessing.netlify.app/dev/api.html>.
 
 mod closet;
 mod csl;
@@ -6,14 +8,15 @@ pub mod models;
 mod players;
 mod public;
 mod skinlib;
+mod user;
 
-use reqwest::header::{ACCEPT, HeaderValue};
+use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderValue};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use self::models::BlessingEnvelope;
 use crate::error::{Error, Result};
-use crate::http::HttpCore;
+use crate::http::{HttpCore, bearer_header};
 use crate::util::{define_authed, trim_trailing_slash};
 
 pub(crate) const ACCEPT_JSON: HeaderValue = HeaderValue::from_static("application/json");
@@ -23,8 +26,7 @@ pub(crate) struct NameBody<'a> {
     pub name: &'a str,
 }
 
-/// Async client for Blessing Skin v6 REST API (<https://blessing.netlify.app/dev/api.html>)
-/// and CustomSkinLoader `CustomSkinAPI` endpoints.
+/// Async client for Blessing Skin v6 REST API and CustomSkinLoader `CustomSkinAPI` endpoints.
 ///
 /// Always attaches `Accept: application/json` on `/api/*` requests so Laravel returns JSON
 /// errors instead of HTML login redirects, and bypasses [`crate::Mirror`] rewriting on
@@ -38,15 +40,21 @@ pub struct BlessingClient {
 impl BlessingClient {
     /// Creates a new [`BlessingClient`] pointing at `site_url` (e.g. `"https://littleskin.cn"`).
     pub fn new(site_url: impl Into<String>) -> Result<Self> {
-        Ok(Self::from_http(HttpCore::new()?, site_url))
+        Self::from_http(HttpCore::new()?, site_url)
     }
 
     /// Creates a new [`BlessingClient`] sharing an existing [`HttpCore`].
-    pub fn from_http(http: HttpCore, site_url: impl Into<String>) -> Self {
-        Self {
-            site_url: trim_trailing_slash(site_url),
+    ///
+    /// Returns [`Error::Url`] or [`Error::InvalidInput`] if `site_url` is not a valid
+    /// `http://` or `https://` URL.
+    pub fn from_http(http: HttpCore, site_url: impl Into<String>) -> Result<Self> {
+        let mut parsed = crate::util::validate_http_url(&site_url.into())?;
+        parsed.set_query(None);
+        parsed.set_fragment(None);
+        Ok(Self {
+            site_url: trim_trailing_slash(parsed.as_str()),
             http,
-        }
+        })
     }
 
     /// Returns an authenticated view bound to a Blessing Skin JWT / API Bearer token.
@@ -54,12 +62,10 @@ impl BlessingClient {
         Authed::new(self, token)
     }
 
-    /// Returns the normalized Blessing Skin site root URL.
     pub fn site_url(&self) -> &str {
         &self.site_url
     }
 
-    /// Returns the underlying shared [`HttpCore`].
     pub fn http(&self) -> &HttpCore {
         &self.http
     }
@@ -87,27 +93,40 @@ impl BlessingClient {
 define_authed!(BlessingClient);
 
 impl<'a> Authed<'a> {
-    async fn send_authed<F>(&self, path: &str, mut build: F) -> Result<reqwest::Response>
+    async fn send_authed_inner<F>(
+        &self,
+        path: &str,
+        idempotent: bool,
+        mut build: F,
+    ) -> Result<reqwest::Response>
     where
         F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
     {
         let url = self.client.api(path);
-        self.client
-            .http
-            .send_direct(&url, |client, target| {
-                build(client, target)
-                    .header(ACCEPT, ACCEPT_JSON)
-                    .bearer_auth(self.token)
-            })
-            .await
+        let auth = bearer_header(self.token)?;
+        let req_fn = |client: &reqwest::Client, target: &str| {
+            build(client, target)
+                .header(ACCEPT, ACCEPT_JSON)
+                .header(AUTHORIZATION, auth.clone())
+        };
+        if idempotent {
+            self.client.http.send_direct_idempotent(&url, req_fn).await
+        } else {
+            self.client.http.send_direct(&url, req_fn).await
+        }
     }
 
-    pub(crate) async fn send_envelope<F, T>(&self, path: &str, build: F) -> Result<T>
+    pub(crate) async fn send_envelope_inner<F, T>(
+        &self,
+        path: &str,
+        idempotent: bool,
+        build: F,
+    ) -> Result<T>
     where
         F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
         T: DeserializeOwned,
     {
-        let resp = self.send_authed(path, build).await?;
+        let resp = self.send_authed_inner(path, idempotent, build).await?;
         unwrap_envelope(resp.json::<BlessingEnvelope<T>>().await?)
     }
 
@@ -115,13 +134,13 @@ impl<'a> Authed<'a> {
     where
         F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
     {
-        let resp = self.send_authed(path, build).await?;
+        let resp = self.send_authed_inner(path, false, build).await?;
         let env: BlessingEnvelope<serde_json::Value> = resp.json().await?;
         check_code(env.code, env.message)
     }
 
     pub(crate) async fn get_envelope<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
-        self.send_envelope(path, |c, t| c.get(t)).await
+        self.send_envelope_inner(path, true, |c, t| c.get(t)).await
     }
 
     pub(crate) async fn get_envelope_query<Q: Serialize + ?Sized, T: DeserializeOwned>(
@@ -129,7 +148,8 @@ impl<'a> Authed<'a> {
         path: &str,
         query: &Q,
     ) -> Result<T> {
-        self.send_envelope(path, |c, t| c.get(t).query(query)).await
+        self.send_envelope_inner(path, true, |c, t| c.get(t).query(query))
+            .await
     }
 
     pub(crate) async fn post_envelope<B: Serialize + ?Sized, T: DeserializeOwned>(
@@ -137,7 +157,8 @@ impl<'a> Authed<'a> {
         path: &str,
         body: &B,
     ) -> Result<T> {
-        self.send_envelope(path, |c, t| c.post(t).json(body)).await
+        self.send_envelope_inner(path, false, |c, t| c.post(t).json(body))
+            .await
     }
 
     pub(crate) async fn post_unit<B: Serialize + ?Sized>(
@@ -159,7 +180,10 @@ impl<'a> Authed<'a> {
 
 pub(crate) fn unwrap_envelope<T>(env: BlessingEnvelope<T>) -> Result<T> {
     check_code(env.code, env.message)?;
-    env.data.ok_or(Error::MissingData)
+    env.data.ok_or_else(|| Error::BlessingApi {
+        code: 0,
+        message: "Blessing Skin API response missing expected data field".to_string(),
+    })
 }
 
 pub(crate) fn check_code(code: i32, message: String) -> Result<()> {

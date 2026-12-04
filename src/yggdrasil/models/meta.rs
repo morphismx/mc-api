@@ -11,8 +11,8 @@ pub struct ServerMetadata {
     pub meta: MetaInfo,
     #[serde(default)]
     pub skin_domains: Vec<String>,
-    #[serde(default)]
-    pub signature_publickey: String,
+    #[serde(rename = "signaturePublickey", default)]
+    pub signature_public_key: String,
 }
 
 /// Descriptive server metadata nested under `ServerMetadata::meta`.

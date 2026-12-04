@@ -1,9 +1,9 @@
 use serde::de::DeserializeOwned;
 
 use super::models::{
-    AdoptiumAssetFilter, AdoptiumAvailableReleases, AdoptiumBinaryAsset, AdoptiumJvmImpl,
-    AdoptiumRelease, AdoptiumReleaseType, AzulPackage, AzulPackageDetail, AzulPackageQuery,
-    MojangJavaRuntimes, MojangRuntimeEntry, MojangRuntimeFileManifest,
+    AdoptiumAssetQuery, AdoptiumAvailableReleases, AdoptiumBinaryAsset, AdoptiumRelease,
+    AdoptiumReleaseType, AzulPackage, AzulPackageDetail, AzulPackageQuery, MojangJavaRuntimes,
+    MojangRuntimeEntry, MojangRuntimeFileManifest,
 };
 use super::{DEFAULT_ADOPTIUM_BASE_URL, DEFAULT_AZUL_BASE_URL, JavaClient};
 use crate::error::{Error, Result};
@@ -38,28 +38,26 @@ impl JavaClient {
 
     // ---- Eclipse Adoptium v3 ----
 
-    /// Lists available Java feature and LTS releases via
-    /// `GET /v3/info/available_releases` (<https://api.adoptium.net/q/swagger-ui/>).
+    /// Lists available Java feature and LTS releases via `GET /v3/info/available_releases`.
     pub async fn adoptium_available_releases(&self) -> Result<AdoptiumAvailableReleases> {
         let url = self.url(DEFAULT_ADOPTIUM_BASE_URL, "/v3/info/available_releases");
         self.http.get_json(&url).await
     }
 
-    /// Fetches latest binary assets for `feature_version` and `jvm_impl` via
-    /// `GET /v3/assets/latest/{feature_version}/{jvm_impl}`.
+    /// Fetches latest HotSpot binary assets for `feature_version` via
+    /// `GET /v3/assets/latest/{feature_version}/hotspot`.
     ///
     /// Returns an empty vector if Adoptium responds with HTTP `404` (no matching assets).
     pub async fn adoptium_latest_assets(
         &self,
         feature_version: u32,
-        jvm_impl: AdoptiumJvmImpl,
-        filter: Option<&AdoptiumAssetFilter>,
+        query: Option<&AdoptiumAssetQuery>,
     ) -> Result<Vec<AdoptiumBinaryAsset>> {
         let url = self.url(
             DEFAULT_ADOPTIUM_BASE_URL,
-            &format!("/v3/assets/latest/{feature_version}/{}", jvm_impl.as_str()),
+            &format!("/v3/assets/latest/{feature_version}/hotspot"),
         );
-        self.get_adoptium_list(&url, filter).await
+        self.get_adoptium_list(&url, query).await
     }
 
     /// Lists releases for `feature_version` and `release_type` via
@@ -70,7 +68,7 @@ impl JavaClient {
         &self,
         feature_version: u32,
         release_type: AdoptiumReleaseType,
-        filter: Option<&AdoptiumAssetFilter>,
+        query: Option<&AdoptiumAssetQuery>,
     ) -> Result<Vec<AdoptiumRelease>> {
         let url = self.url(
             DEFAULT_ADOPTIUM_BASE_URL,
@@ -79,16 +77,16 @@ impl JavaClient {
                 release_type.as_str()
             ),
         );
-        self.get_adoptium_list(&url, filter).await
+        self.get_adoptium_list(&url, query).await
     }
 
     async fn get_adoptium_list<T: DeserializeOwned>(
         &self,
         url: &str,
-        filter: Option<&AdoptiumAssetFilter>,
+        query: Option<&AdoptiumAssetQuery>,
     ) -> Result<Vec<T>> {
-        let res = match filter {
-            Some(f) => self.http.get_json_query(url, f).await,
+        let res = match query {
+            Some(q) => self.http.get_json_query(url, q).await,
             None => self.http.get_json(url).await,
         };
         match res {
@@ -100,8 +98,7 @@ impl JavaClient {
 
     // ---- Azul Zulu Metadata v1 ----
 
-    /// Lists Azul Zulu packages matching `query` via `GET /zulu/packages/`
-    /// (<https://api.azul.com/metadata/v1/docs/>).
+    /// Lists Azul Zulu packages matching `query` via `GET /zulu/packages/`.
     pub async fn azul_packages(&self, query: &AzulPackageQuery) -> Result<Vec<AzulPackage>> {
         let url = self.url(DEFAULT_AZUL_BASE_URL, "/zulu/packages/");
         self.http.get_json_query(&url, query).await

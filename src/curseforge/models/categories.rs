@@ -1,7 +1,8 @@
-use crate::util::deserialize_optional_url;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use url::Url;
+
+use crate::util::deserialize_optional_url;
 
 /// A CurseForge mod/resource category returned by `/v1/categories`.
 #[derive(Clone, Debug, Deserialize, Serialize)]

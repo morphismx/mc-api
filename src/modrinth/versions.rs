@@ -1,35 +1,38 @@
+#[cfg(feature = "modrinth-write")]
+use super::Authed;
+#[cfg(feature = "modrinth-write")]
 use super::models::{
-    CreateVersionData, ModifyVersionRequest, ScheduleVersionRequest, UploadFile, Version,
-    VersionListFilter,
+    CreateVersionRequest, ModifyVersionRequest, ScheduleVersionRequest, UploadFile,
 };
-use super::{Authed, ModrinthClient, encode_id_or_slug};
+use super::models::{Version, VersionListQuery};
+use super::{ModrinthClient, encode_id_or_slug};
 use crate::error::Result;
 use crate::util::encode_path_segment;
 
 impl ModrinthClient {
     /// Lists versions for a project via `GET /v2/project/{id|slug}/version`.
-    pub async fn list_project_versions(
+    pub async fn project_versions(
         &self,
         id_or_slug: &str,
-        filter: Option<&VersionListFilter>,
+        query: Option<&VersionListQuery>,
     ) -> Result<Vec<Version>> {
         let seg = encode_id_or_slug(id_or_slug)?;
         let path = format!("/project/{seg}/version");
-        match filter {
-            Some(f) => self.get_json_query(&path, f).await,
+        match query {
+            Some(q) => self.get_json_query(&path, q).await,
             None => self.get_json(&path).await,
         }
     }
 
     /// Fetches a single version via `GET /v2/version/{id}`.
-    pub async fn get_version(&self, version_id: &str) -> Result<Version> {
+    pub async fn version(&self, version_id: &str) -> Result<Version> {
         let seg = encode_id_or_slug(version_id)?;
         self.get_json(&format!("/version/{seg}")).await
     }
 
     /// Fetches a project's version by version ID or version number via
     /// `GET /v2/project/{id|slug}/version/{id|number}`.
-    pub async fn get_project_version(
+    pub async fn project_version(
         &self,
         id_or_slug: &str,
         version_id_or_number: &str,
@@ -41,25 +44,18 @@ impl ModrinthClient {
     }
 
     /// Batch-fetches versions via `GET /v2/versions?ids=[...]`.
-    pub async fn get_versions(&self, ids: &[&str]) -> Result<Vec<Version>> {
+    pub async fn versions(&self, ids: &[&str]) -> Result<Vec<Version>> {
         self.get_by_ids("/versions", ids).await
-    }
-
-    /// Batch-fetches arbitrarily many versions by splitting `ids` into chunks of `chunk_size`.
-    pub async fn get_versions_chunked(
-        &self,
-        ids: &[&str],
-        chunk_size: usize,
-    ) -> Result<Vec<Version>> {
-        self.get_by_ids_chunked("/versions", ids, chunk_size).await
     }
 }
 
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 impl<'a> Authed<'a> {
     /// Creates a new version with attached files via `POST /v2/version`.
     pub async fn create_version(
         &self,
-        data: &CreateVersionData,
+        data: &CreateVersionRequest,
         files: Vec<(String, UploadFile)>,
     ) -> Result<Version> {
         let data_json = serde_json::to_string(data)?;

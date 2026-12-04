@@ -3,7 +3,8 @@ use url::Url;
 
 use crate::error::Result;
 
-/// Parsed `maven-metadata.xml` from Forge or NeoForge Maven repositories.
+/// Parsed `maven-metadata.xml` from Forge or NeoForge Maven repositories per
+/// <https://maven.apache.org/ref/current/maven-repository-metadata/repository-metadata.html>.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MavenMetadata {
@@ -11,7 +12,6 @@ pub struct MavenMetadata {
     pub group_id: String,
     #[serde(default)]
     pub artifact_id: String,
-    #[serde(default)]
     pub versioning: MavenVersioning,
 }
 
@@ -43,8 +43,7 @@ pub struct MavenVersionList {
     pub versions: Vec<String>,
 }
 
-/// Builds a Maven repository URL for `<repo_base>/<group_path>/<artifact>/<version>/<artifact>-<version>[-<classifier>].<ext>`
-/// per <https://maven.apache.org/ref/current/maven-repository-metadata/repository-metadata.html>.
+/// Builds a Maven repository URL for `<repo_base>/<group_path>/<artifact>/<version>/<artifact>-<version>[-<classifier>].<ext>`.
 pub fn build_maven_artifact_url(
     repo_base: &str,
     group_id: &str,
@@ -54,7 +53,11 @@ pub fn build_maven_artifact_url(
     ext: &str,
 ) -> Result<Url> {
     let base = repo_base.trim_end_matches('/');
-    let group_path = group_id.replace('.', "/");
+    let group_path = group_id
+        .split('.')
+        .map(crate::util::encode_path_segment)
+        .collect::<Result<Vec<_>>>()?
+        .join("/");
     let art_seg = crate::util::encode_path_segment(artifact_id)?;
     let ver_seg = crate::util::encode_path_segment(version)?;
     let ext_seg = crate::util::encode_path_segment(ext)?;

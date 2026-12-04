@@ -1,11 +1,15 @@
+#[cfg(feature = "modrinth-write")]
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 
+#[cfg(feature = "modrinth-write")]
 use super::models::{
     BulkEditProjectsRequest, CreateProjectRequest, GalleryImageParams, ModifyGalleryImageParams,
-    ModifyProjectRequest, Project, ProjectDependencies, ProjectValidity, ScheduleProjectRequest,
-    SearchQuery, SearchResults, UploadFile,
+    ModifyProjectRequest, ScheduleProjectRequest, UploadFile,
 };
-use super::{Authed, ModrinthClient, check_id_or_slug, encode_id_or_slug};
+use super::models::{Project, ProjectDependencies, ProjectValidity, SearchQuery, SearchResults};
+#[cfg(feature = "modrinth-write")]
+use super::{Authed, check_id_or_slug};
+use super::{ModrinthClient, encode_id_or_slug};
 use crate::error::Result;
 
 impl ModrinthClient {
@@ -15,27 +19,18 @@ impl ModrinthClient {
     }
 
     /// Fetches a project by ID or slug via `GET /v2/project/{id|slug}`.
-    pub async fn get_project(&self, id_or_slug: &str) -> Result<Project> {
+    pub async fn project(&self, id_or_slug: &str) -> Result<Project> {
         let seg = encode_id_or_slug(id_or_slug)?;
         self.get_json(&format!("/project/{seg}")).await
     }
 
     /// Batch-fetches projects via `GET /v2/projects?ids=[...]`.
-    pub async fn get_projects(&self, ids: &[&str]) -> Result<Vec<Project>> {
+    pub async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>> {
         self.get_by_ids("/projects", ids).await
     }
 
-    /// Batch-fetches arbitrarily many projects by splitting `ids` into chunks of `chunk_size`.
-    pub async fn get_projects_chunked(
-        &self,
-        ids: &[&str],
-        chunk_size: usize,
-    ) -> Result<Vec<Project>> {
-        self.get_by_ids_chunked("/projects", ids, chunk_size).await
-    }
-
     /// Fetches random projects via `GET /v2/projects_random`.
-    pub async fn get_random_projects(&self, count: u32) -> Result<Vec<Project>> {
+    pub async fn random_projects(&self, count: u32) -> Result<Vec<Project>> {
         self.get_json_query("/projects_random", &[("count", count)])
             .await
     }
@@ -47,12 +42,14 @@ impl ModrinthClient {
     }
 
     /// Lists all dependencies of a project via `GET /v2/project/{id|slug}/dependencies`.
-    pub async fn get_project_dependencies(&self, id_or_slug: &str) -> Result<ProjectDependencies> {
+    pub async fn project_dependencies(&self, id_or_slug: &str) -> Result<ProjectDependencies> {
         let seg = encode_id_or_slug(id_or_slug)?;
         self.get_json(&format!("/project/{seg}/dependencies")).await
     }
 }
 
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 impl<'a> Authed<'a> {
     /// Creates a new project via `POST /v2/project` (multipart `data` + optional `icon`).
     pub async fn create_project(

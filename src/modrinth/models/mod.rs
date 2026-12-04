@@ -1,3 +1,4 @@
+pub mod misc;
 pub mod project;
 pub mod search;
 pub mod tag;
@@ -5,23 +6,35 @@ pub mod team;
 pub mod user;
 pub mod version;
 
+pub use misc::{ForgePromos, ForgeUpdates, Statistics};
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 pub use project::{
-    BulkEditProjectsRequest, CreateProjectRequest, DonationLink, GalleryImage, GalleryImageParams,
-    LicenseRef, ModifyGalleryImageParams, ModifyProjectRequest, Project, ProjectDependencies,
-    ProjectStatus, ProjectType, ProjectValidity, RequestedStatus, ScheduleProjectRequest,
-    SideSupport, UploadFile,
+    BulkEditProjectsRequest, CreateProjectRequest, GalleryImageParams, ModifyGalleryImageParams,
+    ModifyProjectRequest, ScheduleProjectRequest, UploadFile,
+};
+pub use project::{
+    DonationLink, GalleryImage, LicenseRef, ModeratorMessage, Project, ProjectDependencies,
+    ProjectStatus, ProjectType, ProjectValidity, RequestedStatus, SideSupport,
 };
 pub use search::{
     Facet, FacetBuilder, FacetOperator, SearchHit, SearchIndex, SearchQuery, SearchResults,
 };
 pub use tag::{
-    CategoryTag, DonationPlatformTag, ForgePromos, ForgeUpdates, FullLicense, GameVersionTag,
-    LicenseTag, LoaderTag, Statistics,
+    CategoryTag, DonationPlatformTag, FullLicense, GameVersionTag, LicenseTag, LoaderTag,
 };
-pub use team::{ModifyTeamMemberRequest, TeamMember};
-pub use user::{ModifyUserRequest, PayoutData, PayoutHistory, User, UserRole};
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
+pub use team::ModifyTeamMemberRequest;
+pub use team::TeamMember;
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
+pub use user::ModifyUserRequest;
+pub use user::{PayoutData, PayoutEntry, PayoutHistory, User, UserRole};
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
+pub use version::{CreateVersionRequest, ModifyVersionRequest, ScheduleVersionRequest};
 pub use version::{
-    CreateVersionData, Dependency, DependencyType, FileHashes, FileType, HashAlgorithm,
-    LatestVersionBody, LatestVersionsBody, ModifyVersionRequest, ScheduleVersionRequest, Version,
-    VersionFile, VersionListFilter, VersionStatus, VersionType,
+    Dependency, DependencyType, FileHashes, FileType, HashAlgorithm, LatestVersionRequest,
+    LatestVersionsRequest, Version, VersionFile, VersionListQuery, VersionStatus, VersionType,
 };

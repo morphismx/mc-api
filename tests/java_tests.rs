@@ -2,8 +2,7 @@ mod common;
 
 use common::{MockResponse, MockServer};
 use mcapi::java::models::{
-    AdoptiumAssetFilter, AdoptiumImageType, AdoptiumJvmImpl, AzulPackageQuery, MojangPlatform,
-    MojangRuntimeFile,
+    AdoptiumAssetQuery, AdoptiumImageType, AzulPackageQuery, MojangPlatform, MojangRuntimeFile,
 };
 use mcapi::java::{DEFAULT_MOJANG_ALL_JSON_URL, JavaClient};
 use mcapi::{HttpCore, Mirror, RewriteRule};
@@ -14,27 +13,30 @@ async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
     let mock = MockServer::start().await;
     let base = mock.base_url();
 
-    mock.on_get("/mojang/java/all.json", {
-        let base = base.clone();
-        move |_| {
-            MockResponse::json(
-                200,
-                &json!({
-                    "windows-x64": {
-                        "java-runtime-gamma": [{
-                            "availability": { "group": 1, "progress": 100 },
-                            "manifest": {
-                                "sha1": "abc123",
-                                "size": 1024,
-                                "url": format!("{base}/v1/packages/gamma-manifest.json")
-                            },
-                            "version": { "name": "17.0.8", "released": "2023-09-01T00:00:00Z" }
-                        }]
-                    }
-                }),
-            )
-        }
-    });
+    mock.on_get(
+        "/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json",
+        {
+            let base = base.clone();
+            move |_| {
+                MockResponse::json(
+                    200,
+                    &json!({
+                        "windows-x64": {
+                            "java-runtime-gamma": [{
+                                "availability": { "group": 1, "progress": 100 },
+                                "manifest": {
+                                    "sha1": "abc123",
+                                    "size": 1024,
+                                    "url": format!("{base}/v1/packages/gamma-manifest.json")
+                                },
+                                "version": { "name": "17.0.8", "released": "2023-09-01T00:00:00Z" }
+                            }]
+                        }
+                    }),
+                )
+            }
+        },
+    );
 
     mock.on_get("/v1/packages/gamma-manifest.json", |_| {
         MockResponse::json(
@@ -164,9 +166,8 @@ async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
     let assets = client
         .adoptium_latest_assets(
             21,
-            AdoptiumJvmImpl::HotSpot,
             Some(
-                &AdoptiumAssetFilter::new()
+                &AdoptiumAssetQuery::new()
                     .os("windows")
                     .image_type(AdoptiumImageType::Jre),
             ),
@@ -193,21 +194,18 @@ async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
 
     // Adoptium 404 returns an empty vector instead of failing
     mock.on_get_prefix("/v3/assets/latest/99/hotspot", |_| MockResponse::empty(404));
-    let empty_assets = client
-        .adoptium_latest_assets(99, AdoptiumJvmImpl::HotSpot, None)
-        .await
-        .unwrap();
+    let empty_assets = client.adoptium_latest_assets(99, None).await.unwrap();
     assert!(empty_assets.is_empty());
 
-    if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-        assert_eq!(MojangPlatform::current_host_key(), Some("windows-x64"));
-    }
+    assert_eq!(MojangPlatform::WindowsX64.as_str(), "windows-x64");
 
     // Mirror rewriting verification for Mojang launchermeta all.json
     let http = HttpCore::builder()
         .mirror(Mirror::Custom(vec![RewriteRule::new(
             DEFAULT_MOJANG_ALL_JSON_URL,
-            format!("{base}/mojang/java/all.json"),
+            format!(
+                "{base}/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json"
+            ),
         )]))
         .build()
         .unwrap();

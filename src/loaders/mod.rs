@@ -1,8 +1,8 @@
-//! Mod loader metadata API clients (Fabric, Quilt, Forge, NeoForge, LiteLoader, OptiFine).
+//! Mod loader metadata API clients (Fabric, Quilt, Forge, NeoForge, and LiteLoader).
 
 mod fabric;
 mod forge;
-mod legacy;
+mod liteloader;
 pub mod models;
 mod neoforge;
 mod quilt;
@@ -14,9 +14,8 @@ pub use neoforge::neoforge_installer_url;
 use serde::de::DeserializeOwned;
 
 use self::models::MavenMetadata;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::http::HttpCore;
-use crate::mirror::Mirror;
 use crate::util::{encode_path_segment, trim_trailing_slash};
 
 pub const DEFAULT_FABRIC_META_URL: &str = "https://meta.fabricmc.net";
@@ -25,10 +24,9 @@ pub const DEFAULT_FORGE_MAVEN_URL: &str = "https://maven.minecraftforge.net";
 pub const DEFAULT_FORGE_FILES_URL: &str = "https://files.minecraftforge.net";
 pub const DEFAULT_NEOFORGE_MAVEN_URL: &str = "https://maven.neoforged.net/releases";
 pub const DEFAULT_LITELOADER_URL: &str = "https://dl.liteloader.com";
-pub const DEFAULT_BMCLAPI_URL: &str = "https://bmclapi2.bangbang93.com";
 
 /// Async client for Minecraft mod loader metadata APIs (Fabric, Quilt, Forge, NeoForge,
-/// LiteLoader, and OptiFine).
+/// and LiteLoader).
 #[derive(Clone, Debug)]
 pub struct LoadersClient {
     pub(crate) http: HttpCore,
@@ -36,12 +34,10 @@ pub struct LoadersClient {
 }
 
 impl LoadersClient {
-    /// Creates a [`LoadersClient`] targeting official endpoints.
     pub fn new() -> Result<Self> {
         Ok(Self::from_http(HttpCore::new()?))
     }
 
-    /// Creates a [`LoadersClient`] sharing an existing [`HttpCore`].
     pub const fn from_http(http: HttpCore) -> Self {
         Self {
             http,
@@ -55,14 +51,8 @@ impl LoadersClient {
         self
     }
 
-    /// Returns the underlying shared [`HttpCore`].
     pub fn http(&self) -> &HttpCore {
         &self.http
-    }
-
-    /// Returns the configured [`Mirror`].
-    pub fn mirror(&self) -> &Mirror {
-        self.http.mirror()
     }
 
     pub(crate) fn host<'a>(&'a self, official: &'a str) -> &'a str {
@@ -75,21 +65,7 @@ impl LoadersClient {
 
     pub(crate) async fn get_maven_metadata(&self, url: &str) -> Result<MavenMetadata> {
         self.http
-            .get_text_parsed(url, |xml| {
-                let meta: MavenMetadata = quick_xml::de::from_str(xml)?;
-                if meta.group_id.is_empty()
-                    && meta.artifact_id.is_empty()
-                    && meta.versions().is_empty()
-                    && meta.versioning.latest.is_none()
-                    && meta.versioning.release.is_none()
-                {
-                    return Err(Error::Xml(quick_xml::DeError::Custom(
-                        "empty maven-metadata.xml (possible HTML/non-metadata response)"
-                            .to_string(),
-                    )));
-                }
-                Ok(meta)
-            })
+            .get_text_parsed(url, |xml| Ok(quick_xml::de::from_str(xml)?))
             .await
     }
 

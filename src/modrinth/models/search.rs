@@ -31,6 +31,7 @@ impl FacetOperator {
 }
 
 /// Strongly typed search facet condition for Modrinth `/v2/search`.
+#[non_exhaustive]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Facet {
     ProjectType(ProjectType),
@@ -80,7 +81,6 @@ pub struct FacetBuilder {
 }
 
 impl FacetBuilder {
-    /// Creates an empty [`FacetBuilder`].
     pub fn new() -> Self {
         Self::default()
     }
@@ -101,7 +101,6 @@ impl FacetBuilder {
         self
     }
 
-    /// Returns `true` if no facet groups have been added.
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty()
     }
@@ -113,6 +112,7 @@ impl FacetBuilder {
 }
 
 /// Sort index options for Modrinth `/v2/search`.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum SearchIndex {
@@ -122,19 +122,6 @@ pub enum SearchIndex {
     Follows,
     Newest,
     Updated,
-}
-
-impl SearchIndex {
-    /// Returns the query parameter value.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            SearchIndex::Relevance => "relevance",
-            SearchIndex::Downloads => "downloads",
-            SearchIndex::Follows => "follows",
-            SearchIndex::Newest => "newest",
-            SearchIndex::Updated => "updated",
-        }
-    }
 }
 
 fn serialize_facets<S: serde::Serializer>(
@@ -159,30 +146,25 @@ pub struct SearchQuery {
 }
 
 impl SearchQuery {
-    /// Creates an empty [`SearchQuery`].
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Sets the search text query.
     pub fn query(mut self, query: impl Into<String>) -> Self {
         self.query = Some(query.into());
         self
     }
 
-    /// Sets the CNF [`FacetBuilder`].
     pub fn facets(mut self, facets: FacetBuilder) -> Self {
         self.facets = Some(facets);
         self
     }
 
-    /// Sets the sort index.
     pub fn index(mut self, index: SearchIndex) -> Self {
         self.index = Some(index);
         self
     }
 
-    /// Sets pagination offset.
     pub fn offset(mut self, offset: u32) -> Self {
         self.offset = Some(offset);
         self

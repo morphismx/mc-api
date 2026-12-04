@@ -1,10 +1,10 @@
-use crate::util::deserialize_optional_url;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::common::define_u8_enum;
 use super::minecraft::GameVersionTypeStatus;
+use crate::util::deserialize_optional_url;
 
 /// A game entry returned by `/v1/games`.
 #[derive(Clone, Debug, Deserialize, Serialize)]

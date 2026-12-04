@@ -7,7 +7,7 @@ use crate::error::Result;
 use crate::http::HttpCore;
 use crate::util::trim_trailing_slash;
 
-const DEFAULT_ALI_BASE: &str = "https://authlib-injector.yushi.moe";
+pub const DEFAULT_BASE_URL: &str = "https://authlib-injector.yushi.moe";
 
 /// Client for the `authlib-injector` download & metadata API (`https://authlib-injector.yushi.moe`).
 #[derive(Clone, Debug)]
@@ -17,12 +17,10 @@ pub struct AuthlibInjectorClient {
 }
 
 impl AuthlibInjectorClient {
-    /// Creates a default [`AuthlibInjectorClient`].
     pub fn new() -> Result<Self> {
         Ok(Self::from_http(HttpCore::new()?))
     }
 
-    /// Creates an [`AuthlibInjectorClient`] sharing an existing [`HttpCore`].
     pub const fn from_http(http: HttpCore) -> Self {
         Self {
             http,
@@ -36,8 +34,12 @@ impl AuthlibInjectorClient {
         self
     }
 
+    pub fn http(&self) -> &HttpCore {
+        &self.http
+    }
+
     fn endpoint(&self, path: &str) -> String {
-        let base = self.base_url.as_deref().unwrap_or(DEFAULT_ALI_BASE);
+        let base = self.base_url.as_deref().unwrap_or(DEFAULT_BASE_URL);
         format!("{base}{path}")
     }
 

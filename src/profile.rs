@@ -7,7 +7,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::{Error, McUuid, Result};
+use crate::{McUuid, Result};
 
 /// Key-value property attached to a Minecraft profile, optionally RSA-signed.
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
@@ -69,9 +69,7 @@ pub struct TextureMetadata {
 
 /// Decodes a Base64-encoded `textures` [`ProfileProperty`] value into [`TexturesPayload`].
 pub fn decode_textures_value(value: &str) -> Result<TexturesPayload> {
-    let decoded = STANDARD
-        .decode(value.as_bytes())
-        .map_err(|err| Error::InvalidInput(format!("invalid base64 textures payload: {err}")))?;
+    let decoded = STANDARD.decode(value.as_bytes())?;
     Ok(serde_json::from_slice(&decoded)?)
 }
 
@@ -81,4 +79,13 @@ pub fn decode_textures_property(properties: &[ProfileProperty]) -> Result<Option
         return Ok(None);
     };
     decode_textures_value(&prop.value).map(Some)
+}
+
+#[cfg(any(feature = "mojang", feature = "yggdrasil"))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct JoinServerBody<'a> {
+    pub access_token: &'a str,
+    pub selected_profile: McUuid,
+    pub server_id: &'a str,
 }

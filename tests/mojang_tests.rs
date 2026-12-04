@@ -3,9 +3,11 @@ mod common;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use common::{MockResponse, MockServer};
 use mcapi::mojang::models::{
-    AssetIndex, DeviceCodePollStatus, ReleaseType, SkinVariant, TextureType,
+    AssetIndex, Blocklist, ContentImage, DeviceCodePollStatus, PlayerAttributes,
+    ProfanityFilterPreferences, ReleaseType, SkinVariant, TextureType,
+    UpdatePlayerAttributesRequest,
 };
-use mcapi::mojang::{MojangClient, XstsErrorKind};
+use mcapi::mojang::{DEFAULT_LAUNCHER_CONTENT_URL, MojangClient, XstsErrorKind};
 use mcapi::{Error, McUuid, Mirror};
 use serde_json::json;
 
@@ -127,7 +129,14 @@ async fn microsoft_to_minecraft_login_chain_and_xsts_errors() {
             &json!({
                 "id": player_uuid.to_undashed(),
                 "name": "Alex",
-                "skins": [],
+                "skins": [{
+                    "id": "skin-classic-1",
+                    "state": "ACTIVE",
+                    "url": "https://textures.minecraft.net/texture/abc123",
+                    "textureKey": "abc123",
+                    "variant": "CLASSIC",
+                    "alias": "STEVE"
+                }],
                 "capes": []
             }),
         )
@@ -159,7 +168,11 @@ async fn microsoft_to_minecraft_login_chain_and_xsts_errors() {
         .unwrap();
     assert_eq!(session.minecraft.access_token, "mc-jwt-token");
     assert!(session.entitlements.unwrap().owns_minecraft_java());
-    assert_eq!(session.profile.unwrap().name, "Alex");
+    let prof = session.profile.unwrap();
+    assert_eq!(prof.name, "Alex");
+    assert_eq!(prof.skins[0].variant, SkinVariant::Classic);
+    assert_eq!(prof.skins[0].texture_key.as_deref(), Some("abc123"));
+    assert_eq!(prof.skins[0].alias.as_deref(), Some("STEVE"));
 
     let err1 = client.authorize_xsts("xbl-no-xbox").await.unwrap_err();
     assert!(matches!(
@@ -195,7 +208,13 @@ async fn mojang_public_and_authenticated_services() {
 
     mock.on_route(
         Some("GET".into()),
-        "/users/profiles/minecraft/Steve",
+        "/minecraft/profile/lookup/name/Steve",
+        move |_| MockResponse::json(200, &json!({ "id": uuid.to_undashed(), "name": "Steve" })),
+    );
+
+    mock.on_route(
+        Some("GET".into()),
+        format!("/minecraft/profile/lookup/{}", uuid.to_undashed()),
         move |_| MockResponse::json(200, &json!({ "id": uuid.to_undashed(), "name": "Steve" })),
     );
 
@@ -229,7 +248,9 @@ async fn mojang_public_and_authenticated_services() {
                         "id": "skin-1",
                         "state": "ACTIVE",
                         "url": "https://textures.minecraft.net/texture/new",
-                        "variant": "slim"
+                        "textureKey": "newkey",
+                        "variant": "SLIM",
+                        "alias": "ALEX"
                     }],
                     "capes": []
                 }),
@@ -263,8 +284,10 @@ async fn mojang_public_and_authenticated_services() {
     let client = MojangClient::new().unwrap().with_base_url(mock.base_url());
     let entry = client.uuid_by_username("Steve").await.unwrap().unwrap();
     assert_eq!(entry.id, uuid);
+    let reverse_entry = client.username_by_uuid(uuid).await.unwrap().unwrap();
+    assert_eq!(reverse_entry.name, "Steve");
 
-    let session_prof = client.session_profile(uuid, false).await.unwrap().unwrap();
+    let session_prof = client.profile(uuid, false).await.unwrap().unwrap();
     let decoded = session_prof.decode_textures().unwrap();
     assert_eq!(
         decoded.textures[&TextureType::Skin]
@@ -280,6 +303,8 @@ async fn mojang_public_and_authenticated_services() {
         .await
         .unwrap();
     assert_eq!(updated_skin.skins[0].variant, SkinVariant::Slim);
+    assert_eq!(updated_skin.skins[0].texture_key.as_deref(), Some("newkey"));
+    assert_eq!(updated_skin.skins[0].alias.as_deref(), Some("ALEX"));
 
     let updated_cape = authed.show_cape("cape-1").await.unwrap();
     assert_eq!(updated_cape.capes[0].alias.as_deref(), Some("Migrator"));
@@ -359,7 +384,8 @@ async fn piston_version_manifest_rules_and_bmclapi_assets() {
                             "rules": [{ "action": "allow", "os": { "name": "linux" } }]
                         },
                         {
-                            "name": "com.mojang:brigadier:1.2.9"
+                            "name": "com.mojang:brigadier:1.2.9",
+                            "extract": { "exclude": ["META-INF/"] }
                         }
                     ],
                     "releaseTime": "2023-12-07T12:00:00Z",
@@ -394,11 +420,20 @@ async fn piston_version_manifest_rules_and_bmclapi_assets() {
         .unwrap();
     assert_eq!(meta.java_version.as_ref().unwrap().major_version, 17);
     assert_eq!(meta.libraries.len(), 2);
+    assert_eq!(
+        meta.libraries[1].extract.as_ref().unwrap().exclude,
+        vec!["META-INF/"]
+    );
 
     let assets = client.asset_index(&meta.asset_index).await.unwrap();
     let obj = &assets.objects["minecraft/lang/zh_cn.json"];
+    let asset_url = obj.download_url().unwrap();
     assert_eq!(
-        obj.download_url(&Mirror::Bmclapi).unwrap().as_str(),
+        asset_url.as_str(),
+        "https://resources.download.minecraft.net/ab/abcdef0123456789"
+    );
+    assert_eq!(
+        Mirror::Bmclapi.rewrite_url(asset_url.as_str()),
         "https://bmclapi2.bangbang93.com/assets/ab/abcdef0123456789"
     );
 }
@@ -485,7 +520,7 @@ fn piston_legacy_asset_index_fields_deserialize() {
 }
 
 #[tokio::test]
-async fn pkce_rfc7636_vector_and_chunked_uuids_by_usernames() {
+async fn pkce_rfc7636_vector_and_auto_chunked_uuids_by_usernames() {
     use mcapi::mojang::models::PkcePair;
 
     // RFC 7636 Appendix B test vector.
@@ -500,6 +535,8 @@ async fn pkce_rfc7636_vector_and_chunked_uuids_by_usernames() {
 
     let generated = PkcePair::generate();
     assert_eq!(generated.code_verifier.len(), 43);
+    let generated_two = PkcePair::generate();
+    assert_ne!(generated.code_verifier, generated_two.code_verifier);
 
     let client = MojangClient::new().unwrap();
     let auth_url = client
@@ -531,10 +568,247 @@ async fn pkce_rfc7636_vector_and_chunked_uuids_by_usernames() {
     ));
 
     let mocked = MojangClient::new().unwrap().with_base_url(mock.base_url());
+    assert!(mocked.uuids_by_usernames(&[]).await.unwrap().is_empty());
+    assert!(mock.recorded_requests().is_empty());
+
     let names = [
         "n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9", "n10", "n11",
     ];
-    let entries = mocked.uuids_by_usernames_chunked(&names).await.unwrap();
+    let entries = mocked.uuids_by_usernames(&names).await.unwrap();
     assert_eq!(entries.len(), 3);
-    assert_eq!(mock.recorded_requests().len(), 2);
+    let recorded = mock.recorded_requests();
+    assert_eq!(recorded.len(), 2);
+    assert_eq!(recorded[0].path, "/minecraft/profile/lookup/bulk/byname");
+}
+
+#[tokio::test]
+async fn launcher_news_and_java_patch_notes() {
+    let mock = MockServer::start().await;
+
+    mock.on_get("/v2/news.json", |_| {
+        MockResponse::json(
+            200,
+            &json!({
+                "version": 1,
+                "entries": [{
+                    "id": "news-1",
+                    "title": "Deep Freeze Drop",
+                    "tag": "news",
+                    "category": "Minecraft: Java Edition",
+                    "date": "2026-12-04",
+                    "text": "Summary",
+                    "playPageImage": {
+                        "title": "hero.png",
+                        "url": "/v2/images/hero.png"
+                    },
+                    "readMoreLink": "https://www.minecraft.net/article/deep-freeze",
+                    "newsType": ["News page"]
+                }]
+            }),
+        )
+    });
+
+    mock.on_get("/v2/javaPatchNotes.json", |_| {
+        MockResponse::json(
+            200,
+            &json!({
+                "version": 1,
+                "entries": [{
+                    "id": "1-21-4",
+                    "title": "Minecraft 1.21.4",
+                    "version": "1.21.4",
+                    "type": "release",
+                    "image": {
+                        "title": "1.21.4.jpg",
+                        "url": "/v2/images/1-21-4.jpg"
+                    },
+                    "contentPath": "javaPatchNotes/1-21-4.json",
+                    "date": "2024-12-03T12:00:00Z",
+                    "shortText": "The Garden Awakens"
+                }]
+            }),
+        )
+    });
+
+    mock.on_get("/v2/javaPatchNotes/1-21-4.json", |_| {
+        MockResponse::json(
+            200,
+            &json!({
+                "id": "1-21-4",
+                "title": "Minecraft 1.21.4",
+                "version": "1.21.4",
+                "type": "release",
+                "body": "<p>Full changelog HTML</p>"
+            }),
+        )
+    });
+
+    let client = MojangClient::new().unwrap().with_base_url(mock.base_url());
+    let news = client.launcher_news().await.unwrap();
+    assert_eq!(news.entries.len(), 1);
+    assert_eq!(
+        news.entries[0]
+            .play_page_image
+            .as_ref()
+            .and_then(|img| img.resolved_url(DEFAULT_LAUNCHER_CONTENT_URL))
+            .unwrap()
+            .as_str(),
+        "https://launchercontent.mojang.com/v2/images/hero.png"
+    );
+
+    let notes = client.java_patch_notes().await.unwrap();
+    assert_eq!(notes.entries[0].patch_type, ReleaseType::Release);
+
+    let detail = client
+        .java_patch_note_detail(&notes.entries[0].content_path)
+        .await
+        .unwrap();
+    assert!(detail.body.contains("Full changelog HTML"));
+
+    let img = ContentImage {
+        title: "icon".to_string(),
+        url: "/v2/images/icon.png".to_string(),
+        dimensions: None,
+    };
+    assert_eq!(
+        img.resolved_url(DEFAULT_LAUNCHER_CONTENT_URL)
+            .unwrap()
+            .as_str(),
+        "https://launchercontent.mojang.com/v2/images/icon.png"
+    );
+
+    // Path traversal or full URL injection must be rejected before network
+    assert!(matches!(
+        client
+            .java_patch_note_detail("../secret")
+            .await
+            .unwrap_err(),
+        Error::InvalidInput(_)
+    ));
+    assert!(matches!(
+        client
+            .java_patch_note_detail("https://evil.example/a.json")
+            .await
+            .unwrap_err(),
+        Error::InvalidInput(_)
+    ));
+}
+
+#[tokio::test]
+async fn mojang_skin_variant_aliases_typed_attributes_blocklist_and_base64_error() {
+    assert_eq!(
+        serde_json::from_value::<SkinVariant>(json!("CLASSIC")).unwrap(),
+        SkinVariant::Classic
+    );
+    assert_eq!(
+        serde_json::from_value::<SkinVariant>(json!("SLIM")).unwrap(),
+        SkinVariant::Slim
+    );
+    assert_eq!(
+        serde_json::from_value::<SkinVariant>(json!("classic")).unwrap(),
+        SkinVariant::Classic
+    );
+    assert_eq!(
+        serde_json::from_value::<SkinVariant>(json!("slim")).unwrap(),
+        SkinVariant::Slim
+    );
+
+    assert!(matches!(
+        mcapi::profile::decode_textures_value("not!valid!base64"),
+        Err(Error::Base64(_))
+    ));
+
+    let mock = MockServer::start().await;
+    let blocked_uuid = McUuid::offline_player("Griefer");
+
+    mock.on_get("/privacy/blocklist", move |req| {
+        assert_eq!(req.header("authorization"), Some("Bearer mc-tok"));
+        MockResponse::json(
+            200,
+            &json!({ "blockedProfiles": [blocked_uuid.to_undashed()] }),
+        )
+    });
+
+    mock.on_get("/player/attributes", |_| {
+        MockResponse::json(
+            200,
+            &json!({
+                "privileges": {
+                    "onlineChat": { "enabled": true },
+                    "multiplayerServer": { "enabled": true },
+                    "futurePrivilege": { "enabled": false }
+                },
+                "profanityFilterPreferences": {
+                    "profanityFilterOn": true
+                },
+                "banStatus": {
+                    "bannedScopes": {}
+                }
+            }),
+        )
+    });
+
+    mock.on_post("/player/attributes", |req| {
+        let body: serde_json::Value = req.json_body().unwrap();
+        assert_eq!(
+            body["profanityFilterPreferences"]["profanityFilterOn"],
+            false
+        );
+        assert!(body.get("privileges").is_none());
+        MockResponse::json(
+            200,
+            &json!({
+                "privileges": {
+                    "onlineChat": { "enabled": true }
+                },
+                "profanityFilterPreferences": {
+                    "profanityFilterOn": false
+                },
+                "banStatus": {
+                    "bannedScopes": {
+                        "MULTIPLAYER": {
+                            "banId": "ban-1",
+                            "reason": "test"
+                        }
+                    }
+                }
+            }),
+        )
+    });
+
+    let client = MojangClient::new().unwrap().with_base_url(mock.base_url());
+    let authed = client.authed("mc-tok");
+
+    let blocklist: Blocklist = authed.blocklist().await.unwrap();
+    assert_eq!(blocklist.blocked_profiles, vec![blocked_uuid]);
+
+    let attrs: PlayerAttributes = authed.player_attributes().await.unwrap();
+    assert!(attrs.privileges.online_chat.unwrap().enabled);
+    assert_eq!(attrs.privileges.extra["futurePrivilege"]["enabled"], false);
+    assert_eq!(
+        attrs.profanity_filter_preferences.profanity_filter_on,
+        Some(true)
+    );
+    assert!(attrs.ban_status.banned_scopes.is_empty());
+
+    let updated = authed
+        .update_player_attributes(&UpdatePlayerAttributesRequest {
+            profanity_filter_preferences: Some(ProfanityFilterPreferences {
+                profanity_filter_on: Some(false),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        updated.profanity_filter_preferences.profanity_filter_on,
+        Some(false)
+    );
+    assert_eq!(
+        updated.ban_status.banned_scopes["MULTIPLAYER"]
+            .ban_id
+            .as_deref(),
+        Some("ban-1")
+    );
 }

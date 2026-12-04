@@ -21,7 +21,7 @@ impl TextureModel {
     }
 }
 
-/// Filter kind for `GET /api/skinlib`.
+/// Filter kind for `GET /skinlib/list`.
 #[derive(Clone, Copy, Debug, Default, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum SkinlibFilter {
@@ -32,19 +32,7 @@ pub enum SkinlibFilter {
     Cape,
 }
 
-impl SkinlibFilter {
-    /// Returns the query string value.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            SkinlibFilter::Skin => "skin",
-            SkinlibFilter::Steve => "steve",
-            SkinlibFilter::Alex => "alex",
-            SkinlibFilter::Cape => "cape",
-        }
-    }
-}
-
-/// Sort mode for `GET /api/skinlib`.
+/// Sort mode for `GET /skinlib/list`.
 #[derive(Clone, Copy, Debug, Default, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum SkinlibSort {
@@ -53,17 +41,7 @@ pub enum SkinlibSort {
     Likes,
 }
 
-impl SkinlibSort {
-    /// Returns the query string value.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            SkinlibSort::Time => "time",
-            SkinlibSort::Likes => "likes",
-        }
-    }
-}
-
-/// Fluent query builder for `GET /api/skinlib`.
+/// Fluent query builder for `GET /skinlib/list`.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct SkinlibListQuery {
     pub filter: Option<SkinlibFilter>,
@@ -74,12 +52,10 @@ pub struct SkinlibListQuery {
 }
 
 impl SkinlibListQuery {
-    /// Creates an empty skin library query.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Filters by texture type/model.
     pub fn filter(mut self, filter: SkinlibFilter) -> Self {
         self.filter = Some(filter);
         self
@@ -91,13 +67,11 @@ impl SkinlibListQuery {
         self
     }
 
-    /// Searches by texture title keyword.
     pub fn keyword(mut self, keyword: impl Into<String>) -> Self {
         self.keyword = Some(keyword.into());
         self
     }
 
-    /// Filters by uploader UID.
     pub fn uploader(mut self, uid: u64) -> Self {
         self.uploader = Some(uid);
         self
@@ -110,7 +84,7 @@ impl SkinlibListQuery {
     }
 }
 
-/// Summary texture entry in `GET /api/skinlib`.
+/// Summary texture entry in `GET /skinlib/list`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SkinlibItem {
     pub tid: u64,
@@ -170,16 +144,6 @@ pub enum ClosetCategory {
     #[default]
     Skin,
     Cape,
-}
-
-impl ClosetCategory {
-    /// Returns the query value.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            ClosetCategory::Skin => "skin",
-            ClosetCategory::Cape => "cape",
-        }
-    }
 }
 
 /// Texture entry stored in a user's closet (`GET /api/closet`).

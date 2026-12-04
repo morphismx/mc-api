@@ -5,7 +5,7 @@ pub const MINECRAFT_GAME_ID: u32 = 432;
 
 /// Standard CurseForge `{ "data": T }` response envelope.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct DataEnvelope<T> {
+pub(crate) struct DataEnvelope<T> {
     pub data: T,
 }
 
@@ -36,16 +36,6 @@ pub enum SortOrder {
     Descending,
 }
 
-impl SortOrder {
-    /// Returns the query parameter string (`"asc"` or `"desc"`).
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            SortOrder::Ascending => "asc",
-            SortOrder::Descending => "desc",
-        }
-    }
-}
-
 /// Defines a forward-compatible integer enum backed by `u8` with an `Unknown(u8)` fallback.
 macro_rules! define_u8_enum {
     (
@@ -55,6 +45,7 @@ macro_rules! define_u8_enum {
         }
     ) => {
         $(#[$meta])*
+        #[non_exhaustive]
         #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
         $vis enum $name {
             $($variant,)+

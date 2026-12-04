@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 /// Role of a Modrinth user.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum UserRole {
@@ -57,6 +58,8 @@ pub struct User {
 }
 
 /// Patch payload for `PATCH /v2/user/{id|username}`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ModifyUserRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -71,11 +74,19 @@ pub struct ModifyUserRequest {
     pub payout_data: Option<serde_json::Value>,
 }
 
+/// Single payout transaction entry inside [`PayoutHistory`].
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct PayoutEntry {
+    pub created: DateTime<Utc>,
+    pub amount: f64,
+    pub status: String,
+}
+
 /// Payout history returned by `GET /v2/user/{id|username}/payouts`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct PayoutHistory {
     pub all_time: String,
     pub last_month: String,
     #[serde(default)]
-    pub payouts: Vec<serde_json::Value>,
+    pub payouts: Vec<PayoutEntry>,
 }

@@ -1,9 +1,15 @@
+#[cfg(feature = "modrinth-write")]
 use serde::Serialize;
 
-use super::models::{ModifyTeamMemberRequest, TeamMember};
-use super::{Authed, ModrinthClient, check_id_or_slug, encode_id_or_slug};
+#[cfg(feature = "modrinth-write")]
+use super::models::ModifyTeamMemberRequest;
+use super::models::TeamMember;
+#[cfg(feature = "modrinth-write")]
+use super::{Authed, check_id_or_slug};
+use super::{ModrinthClient, encode_id_or_slug};
 use crate::error::Result;
 
+#[cfg(feature = "modrinth-write")]
 #[derive(Serialize)]
 struct AddTeamMemberBody<'a> {
     user_id: &'a str,
@@ -11,23 +17,25 @@ struct AddTeamMemberBody<'a> {
 
 impl ModrinthClient {
     /// Lists members of a project's team via `GET /v2/project/{id|slug}/members`.
-    pub async fn get_project_team_members(&self, id_or_slug: &str) -> Result<Vec<TeamMember>> {
+    pub async fn project_team_members(&self, id_or_slug: &str) -> Result<Vec<TeamMember>> {
         let seg = encode_id_or_slug(id_or_slug)?;
         self.get_json(&format!("/project/{seg}/members")).await
     }
 
     /// Lists members of a team via `GET /v2/team/{id}/members`.
-    pub async fn get_team_members(&self, team_id: &str) -> Result<Vec<TeamMember>> {
+    pub async fn team_members(&self, team_id: &str) -> Result<Vec<TeamMember>> {
         let seg = encode_id_or_slug(team_id)?;
         self.get_json(&format!("/team/{seg}/members")).await
     }
 
     /// Batch-fetches members across multiple teams via `GET /v2/teams?ids=[...]`.
-    pub async fn get_teams_members(&self, team_ids: &[&str]) -> Result<Vec<Vec<TeamMember>>> {
+    pub async fn teams_members(&self, team_ids: &[&str]) -> Result<Vec<Vec<TeamMember>>> {
         self.get_by_ids("/teams", team_ids).await
     }
 }
 
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 impl<'a> Authed<'a> {
     /// Adds/invites a user to a team via `POST /v2/team/{id}/members`.
     pub async fn add_team_member(&self, team_id: &str, user_id: &str) -> Result<()> {

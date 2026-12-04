@@ -146,20 +146,6 @@ impl_redacted_debug!(SignoutRequest {
     redacted: password,
 });
 
-/// Request payload for `POST /sessionserver/session/minecraft/join`.
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct JoinServerRequest {
-    pub access_token: String,
-    pub selected_profile: String,
-    pub server_id: String,
-}
-
-impl_redacted_debug!(JoinServerRequest {
-    selected_profile, server_id;
-    redacted: access_token,
-});
-
 /// Optional user account details returned when `request_user = true`.
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]

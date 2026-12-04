@@ -12,7 +12,7 @@ use crate::util::encode_path_segment;
 /// (`https://meta.fabricmc.net/v2/versions/loader/{game}/{loader}/{installer}/server/jar`).
 ///
 /// Apply [`crate::Mirror::rewrite_url`] / [`crate::Mirror::candidate_urls`] or pass directly
-/// to [`crate::HttpCore::get_stream`] for mirror routing and fallback.
+/// to [`crate::HttpCore::stream`] for mirror routing and fallback.
 pub fn fabric_server_jar_url(
     game_version: &str,
     loader_version: &str,
@@ -45,13 +45,10 @@ impl LoadersClient {
         self.http.get_json(&url).await
     }
 
-    /// Lists compatible Fabric Loaders for `game_version` via
-    /// `GET /v2/versions/loader/{game_version}` (<https://meta.fabricmc.net/>).
-    pub async fn fabric_loaders_for_game(
-        &self,
-        game_version: &str,
-    ) -> Result<Vec<FabricLoaderEntry>> {
-        let gv = encode_path_segment(game_version)?;
+    /// Lists compatible Fabric Loaders for `mc_version` via
+    /// `GET /v2/versions/loader/{mc_version}`.
+    pub async fn fabric_loaders_for_mc(&self, mc_version: &str) -> Result<Vec<FabricLoaderEntry>> {
+        let gv = encode_path_segment(mc_version)?;
         let url = self.url(
             DEFAULT_FABRIC_META_URL,
             &format!("/v2/versions/loader/{gv}"),
@@ -104,9 +101,9 @@ impl LoadersClient {
         .await
     }
 
-    /// Fetches a Fabric client launch profile JSON via
+    /// Fetches a Fabric client launch profile via
     /// `GET /v2/versions/loader/{game_version}/{loader_version}/profile/json`.
-    pub async fn fabric_client_profile_json(
+    pub async fn fabric_client_profile(
         &self,
         game_version: &str,
         loader_version: &str,
@@ -121,9 +118,9 @@ impl LoadersClient {
         .await
     }
 
-    /// Fetches a Fabric server launch profile JSON via
+    /// Fetches a Fabric server launch profile via
     /// `GET /v2/versions/loader/{game_version}/{loader_version}/server/json`.
-    pub async fn fabric_server_profile_json(
+    pub async fn fabric_server_profile(
         &self,
         game_version: &str,
         loader_version: &str,

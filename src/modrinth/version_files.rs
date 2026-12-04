@@ -2,8 +2,10 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::models::{HashAlgorithm, LatestVersionBody, LatestVersionsBody, Version};
-use super::{Authed, ModrinthClient, is_valid_sha1, is_valid_sha512};
+#[cfg(feature = "modrinth-write")]
+use super::Authed;
+use super::models::{HashAlgorithm, LatestVersionRequest, LatestVersionsRequest, Version};
+use super::{ModrinthClient, is_valid_sha1, is_valid_sha512};
 use crate::error::{Error, Result};
 
 #[derive(Serialize)]
@@ -12,12 +14,7 @@ struct HashesBody<'a> {
     algorithm: HashAlgorithm,
 }
 
-#[derive(Serialize)]
-struct HashLookupQuery {
-    algorithm: HashAlgorithm,
-    multiple: Option<bool>,
-}
-
+#[cfg(feature = "modrinth-write")]
 #[derive(Serialize)]
 struct DeleteHashQuery<'a> {
     algorithm: HashAlgorithm,
@@ -32,34 +29,40 @@ fn check_hash(hash: &str, algo: HashAlgorithm) -> Result<()> {
     if valid {
         Ok(())
     } else {
-        Err(Error::InvalidHash {
-            algorithm: algo.as_str(),
-            hash: hash.to_string(),
-        })
+        Err(Error::InvalidInput(format!(
+            "invalid {} hash: {hash}",
+            algo.as_str()
+        )))
     }
 }
 
 impl ModrinthClient {
-    /// Looks up a version from a file hash via `GET /v2/version_file/{hash}`.
-    pub async fn get_version_from_hash(
-        &self,
-        hash: &str,
-        algorithm: HashAlgorithm,
-        multiple: Option<bool>,
-    ) -> Result<Version> {
+    /// Looks up a single version from a file hash via `GET /v2/version_file/{hash}`.
+    pub async fn version_from_hash(&self, hash: &str, algorithm: HashAlgorithm) -> Result<Version> {
         check_hash(hash, algorithm)?;
         self.get_json_query(
             &format!("/version_file/{hash}"),
-            &HashLookupQuery {
-                algorithm,
-                multiple,
-            },
+            &[("algorithm", algorithm.as_str())],
+        )
+        .await
+    }
+
+    /// Looks up all versions matching a file hash via `GET /v2/version_file/{hash}?multiple=true`.
+    pub async fn versions_from_hash(
+        &self,
+        hash: &str,
+        algorithm: HashAlgorithm,
+    ) -> Result<Vec<Version>> {
+        check_hash(hash, algorithm)?;
+        self.get_json_query(
+            &format!("/version_file/{hash}"),
+            &[("algorithm", algorithm.as_str()), ("multiple", "true")],
         )
         .await
     }
 
     /// Batch looks up versions from file hashes via `POST /v2/version_files`.
-    pub async fn get_versions_from_hashes(
+    pub async fn versions_from_hashes(
         &self,
         hashes: &[&str],
         algorithm: HashAlgorithm,
@@ -71,34 +74,13 @@ impl ModrinthClient {
             .await
     }
 
-    /// Batch looks up versions from arbitrarily many file hashes by splitting `hashes`
-    /// into chunks of `chunk_size` via `POST /v2/version_files`.
-    pub async fn get_versions_from_hashes_chunked(
-        &self,
-        hashes: &[&str],
-        algorithm: HashAlgorithm,
-        chunk_size: usize,
-    ) -> Result<HashMap<String, Version>> {
-        if hashes.is_empty() {
-            return Ok(HashMap::new());
-        }
-        for hash in hashes {
-            check_hash(hash, algorithm)?;
-        }
-        let mut all = HashMap::with_capacity(hashes.len());
-        for chunk in hashes.chunks(chunk_size.max(1)) {
-            all.extend(self.get_versions_from_hashes(chunk, algorithm).await?);
-        }
-        Ok(all)
-    }
-
     /// Finds the latest compatible version for a file hash via
     /// `POST /v2/version_file/{hash}/update`.
-    pub async fn get_latest_version_from_hash(
+    pub async fn latest_version_from_hash(
         &self,
         hash: &str,
         algorithm: HashAlgorithm,
-        body: &LatestVersionBody,
+        body: &LatestVersionRequest,
     ) -> Result<Version> {
         check_hash(hash, algorithm)?;
         let url = self.v2(&format!("/version_file/{hash}/update"));
@@ -114,9 +96,9 @@ impl ModrinthClient {
 
     /// Batch finds latest compatible versions for multiple hashes via
     /// `POST /v2/version_files/update`.
-    pub async fn get_latest_versions_from_hashes(
+    pub async fn latest_versions_from_hashes(
         &self,
-        body: &LatestVersionsBody,
+        body: &LatestVersionsRequest,
     ) -> Result<HashMap<String, Version>> {
         for hash in &body.hashes {
             check_hash(hash, body.algorithm)?;
@@ -125,6 +107,8 @@ impl ModrinthClient {
     }
 }
 
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 impl<'a> Authed<'a> {
     /// Deletes a file by hash via `DELETE /v2/version_file/{hash}`.
     pub async fn delete_file_from_hash(

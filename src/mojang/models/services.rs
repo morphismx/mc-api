@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::uuid::McUuid;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -6,22 +8,27 @@ use url::Url;
 /// Active state of a skin or cape item in Minecraft Services.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "UPPERCASE")]
-pub enum SkinState {
+pub enum TextureState {
     Active,
     Inactive,
 }
 
 /// Skin arm geometry model expected by Minecraft Services.
+///
+/// Responses return `"CLASSIC"` / `"SLIM"` (lowercase aliases are also accepted), while
+/// upload requests use [`SkinVariant::as_str`] (`"classic"` / `"slim"`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "UPPERCASE")]
 pub enum SkinVariant {
     #[default]
+    #[serde(alias = "classic")]
     Classic,
+    #[serde(alias = "slim")]
     Slim,
 }
 
 impl SkinVariant {
-    /// Returns the wire value (`"classic"` or `"slim"`).
+    /// Returns the lowercase wire value (`"classic"` or `"slim"`) expected by upload APIs.
     pub const fn as_str(self) -> &'static str {
         match self {
             SkinVariant::Classic => "classic",
@@ -32,20 +39,23 @@ impl SkinVariant {
 
 /// Skin entry attached to [`MinecraftProfile`].
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SkinInfo {
     pub id: String,
-    pub state: SkinState,
+    pub state: TextureState,
     pub url: Url,
     pub variant: SkinVariant,
     #[serde(default)]
     pub texture_key: Option<String>,
+    #[serde(default)]
+    pub alias: Option<String>,
 }
 
 /// Cape entry attached to [`MinecraftProfile`].
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct CapeInfo {
     pub id: String,
-    pub state: SkinState,
+    pub state: TextureState,
     pub url: Url,
     #[serde(default)]
     pub alias: Option<String>,
@@ -104,6 +114,7 @@ pub struct NameChangeInfo {
 }
 
 /// Availability status for a candidate Minecraft username.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum NameAvailabilityStatus {
@@ -120,16 +131,98 @@ pub struct NameAvailability {
     pub status: NameAvailabilityStatus,
 }
 
+/// Privacy blocklist returned by `GET /privacy/blocklist`.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Blocklist {
+    #[serde(default)]
+    pub blocked_profiles: Vec<McUuid>,
+}
+
+/// Boolean toggle wrapper inside [`PlayerPrivileges`].
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+pub struct PrivilegeToggle {
+    pub enabled: bool,
+}
+
+/// Account capability toggles inside [`PlayerAttributes`].
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerPrivileges {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub online_chat: Option<PrivilegeToggle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiplayer_server: Option<PrivilegeToggle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiplayer_realms: Option<PrivilegeToggle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telemetry: Option<PrivilegeToggle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optional_telemetry: Option<PrivilegeToggle>,
+    #[serde(flatten, default, skip_serializing_if = "HashMap::is_empty")]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
+/// Chat profanity filter settings inside [`PlayerAttributes`].
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfanityFilterPreferences {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profanity_filter_on: Option<bool>,
+    #[serde(flatten, default, skip_serializing_if = "HashMap::is_empty")]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
+/// Individual enforcement scope entry inside [`BanStatus`].
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BanScope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ban_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_message: Option<String>,
+    #[serde(flatten, default, skip_serializing_if = "HashMap::is_empty")]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
+/// Account enforcement state inside [`PlayerAttributes`].
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BanStatus {
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub banned_scopes: HashMap<String, BanScope>,
+    #[serde(flatten, default, skip_serializing_if = "HashMap::is_empty")]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
 /// Player privilege toggles returned by `GET /player/attributes`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerAttributes {
     #[serde(default)]
-    pub privileges: serde_json::Value,
+    pub privileges: PlayerPrivileges,
     #[serde(default)]
-    pub profanity_filter_preferences: serde_json::Value,
+    pub profanity_filter_preferences: ProfanityFilterPreferences,
     #[serde(default)]
-    pub ban_status: serde_json::Value,
+    pub ban_status: BanStatus,
+    #[serde(flatten, default, skip_serializing_if = "HashMap::is_empty")]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
+/// Payload for updating player attributes via `POST /player/attributes`.
+#[derive(Clone, Debug, Default, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePlayerAttributesRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privileges: Option<PlayerPrivileges>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profanity_filter_preferences: Option<ProfanityFilterPreferences>,
+    #[serde(flatten, default, skip_serializing_if = "HashMap::is_empty")]
+    pub extra: HashMap<String, serde_json::Value>,
 }
 
 /// Player chat signing certificate pair returned by `POST /player/certificates`.
@@ -152,11 +245,7 @@ pub struct KeyPairPem {
     pub public_key: String,
 }
 
-impl std::fmt::Debug for KeyPairPem {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("KeyPairPem")
-            .field("private_key", &"[REDACTED]")
-            .field("public_key", &self.public_key)
-            .finish()
-    }
-}
+crate::util::impl_redacted_debug!(KeyPairPem {
+    public_key;
+    redacted: private_key,
+});

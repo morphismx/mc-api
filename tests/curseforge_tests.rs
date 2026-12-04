@@ -4,14 +4,13 @@ use std::io::{Cursor, Seek, SeekFrom};
 
 use common::{MockResponse, MockServer};
 use mcapi::curseforge::models::{
-    File, FileReleaseType, FileStatus, GameVersionStatus, GameVersionTypeStatus, ModLoaderType,
+    FileStatus, GameVersionStatus, GameVersionTypeStatus, ModFilesQuery, ModLoaderType,
     ModSearchQuery, ModsSearchSortField, SortOrder,
 };
 use mcapi::curseforge::{
-    CurseForgeClient, Murmur2Hasher, cf_fingerprint, cf_fingerprint_file, cf_fingerprint_read_seek,
-    cf_fingerprint_reader, cf_fingerprint_with_len,
+    CurseForgeClient, cf_fingerprint, cf_fingerprint_file, cf_fingerprint_read_seek,
 };
-use mcapi::{HttpCore, Mirror, ResiliencePolicy, RewriteRule};
+use mcapi::{Error, HttpCore, Mirror, ResiliencePolicy, RewriteRule};
 use serde_json::json;
 
 fn sample_file_json(id: u32, with_url: bool) -> serde_json::Value {
@@ -80,7 +79,6 @@ fn cf_fingerprint_strips_whitespace_and_streams_identically() {
     let padded = cf_fingerprint(padded_bytes);
     assert_eq!(clean, padded);
     assert_ne!(clean, 0);
-    assert_eq!(cf_fingerprint_reader(&padded_bytes[..]).unwrap(), clean);
 
     // Tail lengths 1, 2, 3, 4 and >64 KiB streaming consistency
     for sample in [
@@ -92,24 +90,10 @@ fn cf_fingerprint_strips_whitespace_and_streams_identically() {
         &b"a b\tc\nd\re f g"[..],
     ] {
         let expected = cf_fingerprint(sample);
-        let filtered_len = sample
-            .iter()
-            .filter(|&&b| !matches!(b, 9 | 10 | 13 | 32))
-            .count() as u32;
-        assert_eq!(
-            cf_fingerprint_with_len(sample, filtered_len).unwrap(),
-            expected
-        );
         assert_eq!(
             cf_fingerprint_read_seek(Cursor::new(sample)).unwrap(),
             expected
         );
-        // Feed 1 byte at a time into Murmur2Hasher
-        let mut hasher = Murmur2Hasher::new(filtered_len);
-        for chunk in sample.chunks(1) {
-            hasher.update(chunk);
-        }
-        assert_eq!(hasher.finish(), expected);
     }
 
     // Large payload (> 128 KiB, crossing multiple 64 KiB streaming buffers) + file on disk
@@ -122,7 +106,6 @@ fn cf_fingerprint_strips_whitespace_and_streams_identically() {
         })
         .collect();
     let expected_large = cf_fingerprint(&large);
-    assert_eq!(cf_fingerprint_reader(&large[..]).unwrap(), expected_large);
 
     // Seekable cursor starting at a non-zero offset hashes only the remainder
     let mut prefixed = b"IGNORED_PREFIX".to_vec();
@@ -142,8 +125,11 @@ fn cf_fingerprint_strips_whitespace_and_streams_identically() {
     assert_eq!(file_fp, expected_large);
 }
 
+#[cfg(feature = "curseforge-cdn-fallback")]
 #[test]
 fn file_edge_download_url_fallback_formats_major_minor_and_spaces() {
+    use mcapi::curseforge::models::{File, FileReleaseType};
+
     let mut raw = sample_file_json(4690208, false);
     raw["fileName"] = json!("My Mod Pack 1.0.zip");
     let file: File = serde_json::from_value(raw).unwrap();
@@ -268,19 +254,19 @@ async fn curseforge_client_endpoints_and_api_key_header() {
     assert_eq!(results.pagination.total_count, 1);
     assert_eq!(results.data[0].slug, "jei");
 
-    let single = cf.get_mod(238222).await.unwrap();
+    let single = cf.mod_info(238222).await.unwrap();
     assert_eq!(single.id, 238222);
 
-    let batch = cf.get_mods(&[238222], Some(true)).await.unwrap();
+    let batch = cf.mods(&[238222], Some(true)).await.unwrap();
     assert_eq!(batch.len(), 1);
 
     let fp = cf.match_fingerprints(&[123456]).await.unwrap();
     assert_eq!(fp.exact_matches.len(), 1);
 
-    let cats = cf.get_categories(432, None, None).await.unwrap();
+    let cats = cf.categories(432, None, None).await.unwrap();
     assert_eq!(cats[0].slug, "mc-mods");
 
-    let versions = cf.get_minecraft_versions(None).await.unwrap();
+    let versions = cf.minecraft_versions(None).await.unwrap();
     assert_eq!(versions[0].version_string, "1.20.1");
     assert_eq!(versions[0].game_version_status, GameVersionStatus::Approved);
     assert_eq!(
@@ -311,10 +297,7 @@ async fn curseforge_mirror_withholds_api_key_and_attaches_on_official_fallback()
             official_srv.base_url(),
             format!("{}/curseforge", mirror_srv.base_url()),
         )]))
-        .resilience(ResiliencePolicy {
-            fallback_to_official: true,
-            ..Default::default()
-        })
+        .resilience(ResiliencePolicy::new().fallback_to_official(true))
         .build()
         .unwrap();
     let cf = CurseForgeClient::from_http(http, Some("secret-cf-key"))
@@ -325,7 +308,7 @@ async fn curseforge_mirror_withholds_api_key_and_attaches_on_official_fallback()
     assert!(!dbg.contains("secret-cf-key"));
     assert!(dbg.contains("[REDACTED]"));
 
-    let fetched = cf.get_mod(238222).await.unwrap();
+    let fetched = cf.mod_info(238222).await.unwrap();
     assert_eq!(fetched.name, "Just Enough Items (JEI)");
 
     // Keyless mirror client works without an API key
@@ -337,7 +320,7 @@ async fn curseforge_mirror_withholds_api_key_and_attaches_on_official_fallback()
         format!("{}/curseforge", mirror_srv.base_url()),
     )]))
     .unwrap();
-    let m999 = keyless.get_mod(999).await.unwrap();
+    let m999 = keyless.mod_info(999).await.unwrap();
     assert_eq!(m999.id, 999);
 }
 
@@ -352,83 +335,60 @@ fn forward_compatible_unknown_numeric_enums_roundtrip() {
 }
 
 #[tokio::test]
-async fn chunked_files_lookup() {
+async fn batch_files_lookup() {
     let mock = MockServer::start().await;
-    mock.enqueue(MockResponse::json(
-        200,
-        &json!({ "data": [sample_file_json(101, true)] }),
-    ));
-    mock.enqueue(MockResponse::json(
-        200,
-        &json!({ "data": [sample_file_json(102, true)] }),
-    ));
+    mock.on_post("/v1/mods/files", |req| {
+        let body: serde_json::Value = req.json_body().unwrap();
+        assert_eq!(body["fileIds"], json!([101, 102]));
+        MockResponse::json(
+            200,
+            &json!({ "data": [sample_file_json(101, true), sample_file_json(102, true)] }),
+        )
+    });
     let client = CurseForgeClient::new("secret-cf-key")
         .unwrap()
         .with_base_url(mock.base_url());
-    let files = client.get_files_chunked(&[101, 102], 1).await.unwrap();
+    let files = client.files(&[101, 102]).await.unwrap();
     assert_eq!(files.len(), 2);
-    assert_eq!(mock.recorded_requests().len(), 2);
 }
 
 #[tokio::test]
-async fn chunked_fingerprints_lookup_and_mirror_parse_fallback() {
+async fn fingerprints_lookup_and_mirror_parse_fallback() {
     let mock = MockServer::start().await;
-    mock.enqueue(MockResponse::json(
-        200,
-        &json!({
-            "data": {
-                "isCacheBuilt": true,
-                "exactMatches": [{
-                    "id": 100,
-                    "file": sample_file_json(1001, true),
-                    "latestFiles": []
-                }],
-                "exactFingerprints": [111],
-                "partialMatches": [],
-                "partialMatchFingerprints": { "100": [111] },
-                "installedFingerprints": [111],
-                "unmatchedFingerprints": [999]
-            }
-        }),
-    ));
-    mock.enqueue(MockResponse::json(
-        200,
-        &json!({
-            "data": {
-                "isCacheBuilt": true,
-                "exactMatches": [{
-                    "id": 200,
-                    "file": sample_file_json(1002, true),
-                    "latestFiles": []
-                }],
-                "exactFingerprints": [222],
-                "partialMatches": [],
-                "partialMatchFingerprints": { "200": [222] },
-                "installedFingerprints": [222],
-                "unmatchedFingerprints": [888]
-            }
-        }),
-    ));
+    mock.on_post("/v1/fingerprints/432", |req| {
+        let body: serde_json::Value = req.json_body().unwrap();
+        assert_eq!(body["fingerprints"], json!([111, 999]));
+        MockResponse::json(
+            200,
+            &json!({
+                "data": {
+                    "isCacheBuilt": true,
+                    "exactMatches": [{
+                        "id": 100,
+                        "file": sample_file_json(1001, true),
+                        "latestFiles": []
+                    }],
+                    "exactFingerprints": [111],
+                    "partialMatches": [],
+                    "partialMatchFingerprints": { "100": [111] },
+                    "installedFingerprints": [111],
+                    "unmatchedFingerprints": [999]
+                }
+            }),
+        )
+    });
 
     let client = CurseForgeClient::new("secret-cf-key")
         .unwrap()
         .with_base_url(mock.base_url());
 
-    // Empty input does not hit network
-    let empty = client.match_fingerprints_chunked(&[], 100).await.unwrap();
-    assert!(empty.exact_matches.is_empty());
-    assert!(mock.recorded_requests().is_empty());
-
-    let merged = client
-        .match_fingerprints_for_game_chunked(432, &[111, 222, 999, 888], 2)
+    let matched = client
+        .match_fingerprints_for_game(432, &[111, 999])
         .await
         .unwrap();
-    assert_eq!(mock.recorded_requests().len(), 2);
-    assert_eq!(merged.exact_matches.len(), 2);
-    assert_eq!(merged.exact_fingerprints, vec![111, 222]);
-    assert_eq!(merged.unmatched_fingerprints, Some(vec![999, 888]));
-    assert_eq!(merged.partial_match_fingerprints["100"], json!([111]));
-    assert_eq!(merged.partial_match_fingerprints["200"], json!([222]));
+    assert_eq!(matched.exact_matches.len(), 1);
+    assert_eq!(matched.exact_fingerprints, vec![111]);
+    assert_eq!(matched.unmatched_fingerprints, Some(vec![999]));
 
     // Mirror returning 200 HTML falls back to official with x-api-key attached
     let mirror_srv = MockServer::start().await;
@@ -446,15 +406,137 @@ async fn chunked_fingerprints_lookup_and_mirror_parse_fallback() {
             official_srv.base_url(),
             format!("{}/curseforge", mirror_srv.base_url()),
         )]))
-        .resilience(ResiliencePolicy {
-            fallback_to_official: true,
-            ..Default::default()
-        })
+        .resilience(ResiliencePolicy::new().fallback_to_official(true))
         .build()
         .unwrap();
     let cf = CurseForgeClient::from_http(http, Some("secret-cf-key"))
         .unwrap()
         .with_base_url(official_srv.base_url());
-    let fetched = cf.get_mod(238222).await.unwrap();
+    let fetched = cf.mod_info(238222).await.unwrap();
     assert_eq!(fetched.id, 238222);
+}
+
+#[tokio::test]
+async fn curseforge_withholds_api_key_on_prefix_colliding_mirror_and_handles_optional_urls() {
+    let mock = MockServer::start().await;
+    let official_base = format!("{}/cf", mock.base_url());
+    let evil_mirror_base = format!("{}/cf-evil", mock.base_url());
+
+    mock.on_get("/cf-evil/v1/mods/238222", |req| {
+        assert_eq!(req.header("x-api-key"), None);
+        MockResponse::empty(502)
+    });
+    mock.on_get("/cf/v1/mods/238222", |req| {
+        assert_eq!(req.header("x-api-key"), Some("secret-cf-key"));
+        let mut mod_json = sample_mod_json(238222);
+        mod_json["links"] = json!({
+            "websiteUrl": "",
+            "wikiUrl": "   ",
+            "issuesUrl": null,
+            "sourceUrl": "https://github.com/mezz/JustEnoughItems"
+        });
+        mod_json["authors"] = json!([{
+            "id": 1,
+            "name": "mezz",
+            "url": "",
+            "avatarUrl": null
+        }]);
+        let mut file_json = sample_file_json(4690208, false);
+        file_json["downloadUrl"] = json!("   ");
+        mod_json["latestFiles"] = json!([file_json]);
+        MockResponse::json(200, &json!({ "data": mod_json }))
+    });
+
+    let http = HttpCore::builder()
+        .mirror(Mirror::Custom(vec![RewriteRule::new(
+            &official_base,
+            &evil_mirror_base,
+        )]))
+        .resilience(ResiliencePolicy::new().fallback_to_official(true))
+        .build()
+        .unwrap();
+    let cf = CurseForgeClient::from_http(http, Some("secret-cf-key"))
+        .unwrap()
+        .with_base_url(&official_base);
+
+    let fetched = cf.mod_info(238222).await.unwrap();
+    assert!(fetched.links.website_url.is_none());
+    assert!(fetched.links.wiki_url.is_none());
+    assert!(fetched.links.issues_url.is_none());
+    assert_eq!(
+        fetched.links.source_url.as_ref().map(|u| u.as_str()),
+        Some("https://github.com/mezz/JustEnoughItems")
+    );
+    assert!(fetched.authors[0].url.is_none());
+    assert!(fetched.authors[0].avatar_url.is_none());
+    assert!(fetched.latest_files[0].download_url.is_none());
+
+    let mut bad_links = sample_mod_json(238222);
+    bad_links["links"]["websiteUrl"] = json!("not a valid url");
+    assert!(serde_json::from_value::<mcapi::curseforge::models::Mod>(bad_links).is_err());
+}
+
+#[tokio::test]
+async fn curseforge_fingerprint_io_error_and_keyless_mirror_skips_official_fallback() {
+    // Missing file maps cleanly into mcapi::Error::Io
+    let missing_path = std::env::temp_dir().join("mcapi_definitely_missing_cf_file_12345.jar");
+    assert!(matches!(
+        cf_fingerprint_file(&missing_path),
+        Err(Error::Io(_))
+    ));
+
+    // Keyless mirror client with fallback_to_official(true) must NOT fall back to official api.curseforge.com
+    let mirror_srv = MockServer::start().await;
+    mirror_srv.on_get("/curseforge/v1/mods/238222", |req| {
+        assert_eq!(req.header("x-api-key"), None);
+        MockResponse::empty(502)
+    });
+
+    let http = HttpCore::builder()
+        .mirror(Mirror::Custom(vec![RewriteRule::new(
+            "https://api.curseforge.com",
+            format!("{}/curseforge", mirror_srv.base_url()),
+        )]))
+        .resilience(ResiliencePolicy::new().fallback_to_official(true))
+        .build()
+        .unwrap();
+    let keyless = CurseForgeClient::from_http(http, None).unwrap();
+    let err = keyless.mod_info(238222).await.unwrap_err();
+    assert!(matches!(
+        err,
+        Error::ApiStatus { status: 502, ref url, .. } if url.starts_with(&mirror_srv.base_url())
+    ));
+    assert_eq!(mirror_srv.recorded_requests().len(), 1);
+}
+
+#[test]
+fn curseforge_query_builders_cover_all_fields() {
+    let search_query = ModSearchQuery::minecraft()
+        .category_ids([6, 17])
+        .game_versions(["1.20.1", "1.21"])
+        .mod_loader_types([ModLoaderType::Forge, ModLoaderType::NeoForge])
+        .game_version_type_id(1)
+        .author_id(42)
+        .primary_author_id(99);
+    let serialized = serde_json::to_value(&search_query).unwrap();
+    assert_eq!(serialized["gameId"], 432);
+    assert_eq!(serialized["categoryIds"], "[6,17]");
+    assert_eq!(serialized["gameVersions"], "[\"1.20.1\",\"1.21\"]");
+    assert_eq!(serialized["modLoaderTypes"], "[1,6]");
+    assert_eq!(serialized["gameVersionTypeId"], 1);
+    assert_eq!(serialized["authorId"], 42);
+    assert_eq!(serialized["primaryAuthorId"], 99);
+
+    let files_query = ModFilesQuery::new()
+        .game_version("1.20.1")
+        .mod_loader_type(ModLoaderType::Fabric)
+        .game_version_type_id(7)
+        .index(0)
+        .page_size(20);
+    let files_val = serde_json::to_value(&files_query).unwrap();
+    assert_eq!(files_val["gameVersion"], "1.20.1");
+    assert_eq!(files_val["modLoaderType"], 4);
+    assert_eq!(files_val["gameVersionTypeId"], 7);
+    assert_eq!(files_val["index"], 0);
+    assert_eq!(files_val["pageSize"], 20);
 }

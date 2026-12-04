@@ -4,6 +4,7 @@ use url::Url;
 
 use super::common::define_u8_enum;
 use super::mods::ModLoaderType;
+use crate::util::deserialize_optional_url;
 
 /// A CurseForge mod file returned by `/v1/mods/{modId}/files` and `/v1/mods/files`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -24,7 +25,7 @@ pub struct File {
     pub download_count: u64,
     #[serde(default)]
     pub file_size_on_disk: Option<u64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_url")]
     pub download_url: Option<Url>,
     #[serde(default)]
     pub game_versions: Vec<String>,
@@ -51,9 +52,21 @@ pub struct File {
     pub modules: Vec<FileModule>,
 }
 
+#[cfg(feature = "curseforge-cdn-fallback")]
+#[cfg_attr(docsrs, doc(cfg(feature = "curseforge-cdn-fallback")))]
 impl File {
-    /// Returns `download_url` when provided, or constructs the fallback `edge.forgecdn.net`
-    /// CDN URL from `id` and `file_name` when distribution is blocked/omitted.
+    /// Returns `download_url` when provided, or synthesizes an unofficial `edge.forgecdn.net`
+    /// fallback URL (`https://edge.forgecdn.net/files/{id/1000}/{id%1000}/{file_name}`) when
+    /// `download_url` is omitted.
+    ///
+    /// # Risks
+    ///
+    /// - **Undocumented endpoint**: This URL layout is not part of the official CurseForge Core
+    ///   REST API contract and may break or return errors without notice.
+    /// - **Author distribution opt-out / ToS risk**: CurseForge omits `download_url` when a mod
+    ///   author disables third-party distribution. Synthesizing a direct CDN URL bypasses that
+    ///   opt-out and may violate CurseForge Terms of Service or API guidelines; prefer
+    ///   [`File::download_url`] or directing users to the CurseForge website.
     pub fn edge_download_url(&self) -> Option<Url> {
         if let Some(ref url) = self.download_url {
             return Some(url.clone());
@@ -102,12 +115,12 @@ define_u8_enum! {
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct FileHash {
     pub value: String,
-    pub algo: HashAlgo,
+    pub algo: HashAlgorithm,
 }
 
 define_u8_enum! {
     /// Hash algorithm identifier in CurseForge [`FileHash`].
-    pub enum HashAlgo {
+    pub enum HashAlgorithm {
         Sha1 = 1,
         Md5 = 2,
     }
@@ -164,30 +177,30 @@ pub struct ModFilesQuery {
 }
 
 impl ModFilesQuery {
-    /// Creates an empty file filter query.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Filters files matching `game_version`.
     pub fn game_version(mut self, version: impl Into<String>) -> Self {
         self.game_version = Some(version.into());
         self
     }
 
-    /// Filters files targeting `loader`.
     pub fn mod_loader_type(mut self, loader: ModLoaderType) -> Self {
         self.mod_loader_type = Some(loader);
         self
     }
 
-    /// Sets pagination offset.
+    pub fn game_version_type_id(mut self, game_version_type_id: u32) -> Self {
+        self.game_version_type_id = Some(game_version_type_id);
+        self
+    }
+
     pub fn index(mut self, index: u32) -> Self {
         self.index = Some(index);
         self
     }
 
-    /// Sets page size.
     pub fn page_size(mut self, page_size: u32) -> Self {
         self.page_size = Some(page_size);
         self

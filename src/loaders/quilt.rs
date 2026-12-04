@@ -25,13 +25,10 @@ impl LoadersClient {
         self.http.get_json(&url).await
     }
 
-    /// Lists compatible Quilt Loaders for `game_version` via
-    /// `GET /v3/versions/loader/{game_version}` (<https://meta.quiltmc.org/>).
-    pub async fn quilt_loaders_for_game(
-        &self,
-        game_version: &str,
-    ) -> Result<Vec<QuiltLoaderEntry>> {
-        let gv = encode_path_segment(game_version)?;
+    /// Lists compatible Quilt Loaders for `mc_version` via
+    /// `GET /v3/versions/loader/{mc_version}`.
+    pub async fn quilt_loaders_for_mc(&self, mc_version: &str) -> Result<Vec<QuiltLoaderEntry>> {
+        let gv = encode_path_segment(mc_version)?;
         let url = self.url(DEFAULT_QUILT_META_URL, &format!("/v3/versions/loader/{gv}"));
         self.http.get_json(&url).await
     }
@@ -68,9 +65,9 @@ impl LoadersClient {
             .await
     }
 
-    /// Fetches a Quilt client launch profile JSON via
+    /// Fetches a Quilt client launch profile via
     /// `GET /v3/versions/loader/{game_version}/{loader_version}/profile/json`.
-    pub async fn quilt_client_profile_json(
+    pub async fn quilt_client_profile(
         &self,
         game_version: &str,
         loader_version: &str,
@@ -85,9 +82,9 @@ impl LoadersClient {
         .await
     }
 
-    /// Fetches a Quilt server launch profile JSON via
+    /// Fetches a Quilt server launch profile via
     /// `GET /v3/versions/loader/{game_version}/{loader_version}/server/json`.
-    pub async fn quilt_server_profile_json(
+    pub async fn quilt_server_profile(
         &self,
         game_version: &str,
         loader_version: &str,

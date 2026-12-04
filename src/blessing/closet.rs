@@ -18,7 +18,7 @@ struct TidBody {
 
 impl<'a> Authed<'a> {
     /// Lists textures in the authenticated user's closet via `GET /api/closet`.
-    pub async fn list_closet(
+    pub async fn closet(
         &self,
         category: Option<ClosetCategory>,
         q: Option<&str>,

@@ -1,11 +1,11 @@
 mod common;
 
 use common::{MockResponse, MockServer};
-use mcapi::Error;
 use mcapi::blessing::BlessingClient;
 use mcapi::blessing::models::{
     ClosetCategory, CslProfile, SkinlibFilter, SkinlibListQuery, TextureModel, UploadTextureRequest,
 };
+use mcapi::{Error, HttpCore};
 use serde_json::json;
 
 #[tokio::test]
@@ -145,6 +145,14 @@ async fn blessing_csl_auth_closet_players_and_upload_endpoints() {
     });
 
     let client = BlessingClient::new(mock.base_url()).unwrap();
+    assert!(matches!(
+        BlessingClient::from_http(HttpCore::new().unwrap(), "littleskin.cn"),
+        Err(Error::Url(_))
+    ));
+    assert!(matches!(
+        BlessingClient::from_http(HttpCore::new().unwrap(), "ftp://littleskin.cn"),
+        Err(Error::InvalidInput(_))
+    ));
 
     // CSL lookup (null slot + PHP empty array + Unicode player name)
     let csl = client.csl_profile("Steve").await.unwrap().unwrap();
@@ -157,6 +165,13 @@ async fn blessing_csl_auth_closet_players_and_upload_endpoints() {
 
     let empty_csl: CslProfile = client.csl_profile("史蒂夫").await.unwrap().unwrap();
     assert!(empty_csl.skins.is_empty());
+    assert!(
+        serde_json::from_value::<CslProfile>(json!({
+            "username": "Steve",
+            "skins": ["unexpected"]
+        }))
+        .is_err()
+    );
 
     // Login error mapped from HTTP 200 + code != 0
     let err = client.login("user@example.com", "bad").await.unwrap_err();
@@ -168,7 +183,7 @@ async fn blessing_csl_auth_closet_players_and_upload_endpoints() {
     assert!(!format!("{login:?}").contains("bs-jwt-token"));
 
     let list = client
-        .list_skinlib(&SkinlibListQuery::new().filter(SkinlibFilter::Steve))
+        .skinlib(&SkinlibListQuery::new().filter(SkinlibFilter::Steve))
         .await
         .unwrap();
     assert_eq!(list.data[0].tid, 42);
@@ -190,7 +205,7 @@ async fn blessing_csl_auth_closet_players_and_upload_endpoints() {
     assert_eq!(uploaded.tid, 77);
 
     let closet = authed
-        .list_closet(Some(ClosetCategory::Skin), None, None)
+        .closet(Some(ClosetCategory::Skin), None, None)
         .await
         .unwrap();
     assert_eq!(closet.data[0].name, "My Alex Skin");
@@ -199,4 +214,11 @@ async fn blessing_csl_auth_closet_players_and_upload_endpoints() {
         .set_player_textures(10, Some(77), None)
         .await
         .unwrap();
+
+    // code == 0 without data payload maps into Error::BlessingApi { code: 0, .. }
+    mock.on_get("/api/players", |_| {
+        MockResponse::json(200, &json!({ "code": 0, "message": "" }))
+    });
+    let missing = authed.players().await.unwrap_err();
+    assert!(matches!(missing, Error::BlessingApi { code: 0, .. }));
 }

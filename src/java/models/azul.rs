@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// Fluent query builder for Azul Zulu `GET /zulu/packages/`
-/// (<https://api.azul.com/metadata/v1/docs/>).
+/// Fluent query builder for Azul Zulu `GET /zulu/packages/`.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct AzulPackageQuery {
     pub java_version: Option<String>,
@@ -20,7 +19,6 @@ pub struct AzulPackageQuery {
 }
 
 impl AzulPackageQuery {
-    /// Creates an empty Azul query.
     pub fn new() -> Self {
         Self::default()
     }
@@ -61,7 +59,6 @@ impl AzulPackageQuery {
         self
     }
 
-    /// Filters whether JavaFX is bundled.
     pub fn javafx_bundled(mut self, bundled: bool) -> Self {
         self.javafx_bundled = Some(bundled);
         self
@@ -91,7 +88,6 @@ impl AzulPackageQuery {
         self
     }
 
-    /// Sets the page size.
     pub fn page_size(mut self, page_size: u32) -> Self {
         self.page_size = Some(page_size);
         self

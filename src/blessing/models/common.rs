@@ -1,20 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-fn default_none<T>() -> Option<T> {
-    None
-}
-
-fn default_empty_vec<T>() -> Vec<T> {
-    Vec::new()
-}
-
 /// Standard Blessing Skin v6 JSON response envelope.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct BlessingEnvelope<T> {
+pub(crate) struct BlessingEnvelope<T> {
     pub code: i32,
     #[serde(default)]
     pub message: String,
-    #[serde(default = "default_none")]
     pub data: Option<T>,
 }
 
@@ -29,6 +20,7 @@ pub struct PaginatedList<T> {
     pub per_page: u32,
     #[serde(default)]
     pub total: u64,
-    #[serde(default = "default_empty_vec")]
+    // Explicit function avoids serde adding a spurious `T: Default` bound.
+    #[serde(default = "Vec::new")]
     pub data: Vec<T>,
 }

@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
-use crate::mirror::Mirror;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 /// Version release channel in Mojang's version manifest.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ReleaseType {
@@ -148,6 +148,13 @@ pub struct JavaVersionSpec {
     pub major_version: u32,
 }
 
+/// Native library archive extraction rules attached to a [`Library`].
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+pub struct LibraryExtract {
+    #[serde(default)]
+    pub exclude: Vec<String>,
+}
+
 /// Maven library dependency entry inside [`GameVersionMetadata`].
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Library {
@@ -157,7 +164,7 @@ pub struct Library {
     #[serde(default)]
     pub natives: Option<HashMap<String, String>>,
     #[serde(default)]
-    pub extract: Option<serde_json::Value>,
+    pub extract: Option<LibraryExtract>,
     #[serde(default)]
     pub rules: Option<Vec<Rule>>,
     #[serde(default)]
@@ -257,10 +264,13 @@ impl AssetObject {
         Some(format!("{prefix}/{}", self.hash))
     }
 
-    /// Returns the download URL for this asset object, routed through `mirror`.
-    pub fn download_url(&self, mirror: &Mirror) -> Option<Url> {
+    /// Returns the canonical official download URL for this asset object
+    /// (`https://resources.download.minecraft.net/<hash[0..2]>/<hash>`).
+    ///
+    /// Apply [`crate::Mirror::rewrite_url`] / [`crate::Mirror::candidate_urls`] or pass directly
+    /// to [`crate::HttpCore::stream`] for mirror routing and fallback.
+    pub fn download_url(&self) -> Option<Url> {
         let rel = self.relative_path()?;
-        let official = format!("https://resources.download.minecraft.net/{rel}");
-        Url::parse(&mirror.rewrite_url(&official)).ok()
+        Url::parse(&format!("https://resources.download.minecraft.net/{rel}")).ok()
     }
 }

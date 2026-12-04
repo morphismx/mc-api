@@ -6,8 +6,7 @@ use super::services::{EntitlementsResponse, MinecraftProfile};
 use crate::error::{Error, Result};
 use crate::util::impl_redacted_debug;
 
-/// Response returned by `POST /consumers/oauth2/v2.0/devicecode`
-/// (RFC 8628 §3.2, <https://datatracker.ietf.org/doc/html/rfc8628#section-3.2>).
+/// Response returned by `POST /consumers/oauth2/v2.0/devicecode` (RFC 8628 §3.2).
 #[derive(Clone, Deserialize, Serialize)]
 pub struct DeviceCodeResponse {
     pub user_code: String,
@@ -108,8 +107,7 @@ pub struct MinecraftLoginSession {
     pub profile: Option<MinecraftProfile>,
 }
 
-/// OAuth2 PKCE verifier + `S256` code challenge pair per RFC 7636
-/// (<https://datatracker.ietf.org/doc/html/rfc7636>).
+/// OAuth2 PKCE verifier + `S256` code challenge pair per RFC 7636.
 #[derive(Clone, Eq, PartialEq)]
 pub struct PkcePair {
     pub code_verifier: String,
@@ -126,8 +124,7 @@ impl PkcePair {
     /// `BASE64URL-ENCODE(SHA256(code_verifier))` `S256` challenge.
     pub fn generate() -> Self {
         let mut entropy = [0_u8; 32];
-        entropy[..16].copy_from_slice(&uuid::Uuid::new_v4().into_bytes());
-        entropy[16..].copy_from_slice(&uuid::Uuid::new_v4().into_bytes());
+        getrandom::fill(&mut entropy).expect("OS CSPRNG unavailable for PKCE verifier");
         let code_verifier = URL_SAFE_NO_PAD.encode(entropy);
         let code_challenge = Self::compute_s256_challenge(&code_verifier);
         Self {

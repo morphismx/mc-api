@@ -1,14 +1,20 @@
 //! Java runtime manifest API clients covering Mojang Official Java Runtimes,
 //! Adoptium / Eclipse Temurin v3, and Azul Zulu Metadata v1.
+//!
+//! Reference specs:
+//! - Adoptium API v3: <https://api.adoptium.net/q/swagger-ui/>
+//! - Azul Zulu Metadata v1: <https://api.azul.com/metadata/v1/docs/>
 
 mod api;
 pub mod models;
 
 use crate::error::Result;
 use crate::http::HttpCore;
-use crate::mirror::Mirror;
 use crate::util::trim_trailing_slash;
 
+const DEFAULT_MOJANG_LAUNCHERMETA_URL: &str = "https://launchermeta.mojang.com";
+const MOJANG_ALL_JSON_PATH: &str =
+    "/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 pub const DEFAULT_MOJANG_ALL_JSON_URL: &str = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 pub const DEFAULT_ADOPTIUM_BASE_URL: &str = "https://api.adoptium.net";
 pub const DEFAULT_AZUL_BASE_URL: &str = "https://api.azul.com/metadata/v1";
@@ -21,12 +27,10 @@ pub struct JavaClient {
 }
 
 impl JavaClient {
-    /// Creates a [`JavaClient`] using official endpoints.
     pub fn new() -> Result<Self> {
         Ok(Self::from_http(HttpCore::new()?))
     }
 
-    /// Creates a [`JavaClient`] sharing an existing [`HttpCore`].
     pub const fn from_http(http: HttpCore) -> Self {
         Self {
             http,
@@ -41,21 +45,12 @@ impl JavaClient {
         self
     }
 
-    /// Returns the underlying shared [`HttpCore`].
     pub fn http(&self) -> &HttpCore {
         &self.http
     }
 
-    /// Returns the configured [`Mirror`].
-    pub fn mirror(&self) -> &Mirror {
-        self.http.mirror()
-    }
-
     pub(crate) fn mojang_all_json_url(&self) -> String {
-        match &self.base_url {
-            Some(base) => format!("{base}/mojang/java/all.json"),
-            None => DEFAULT_MOJANG_ALL_JSON_URL.to_string(),
-        }
+        self.url(DEFAULT_MOJANG_LAUNCHERMETA_URL, MOJANG_ALL_JSON_PATH)
     }
 
     pub(crate) fn url(&self, official_base: &str, path: &str) -> String {

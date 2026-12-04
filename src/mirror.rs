@@ -30,16 +30,19 @@ impl RewriteRule {
 /// Built-in route tables follow:
 /// - BMCLAPI: <https://bmclapidoc.bangbang93.com/>
 /// - MCIMirror: <https://docs.mcimirror.top/>
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum Mirror {
     /// Use official upstream endpoints directly.
     #[default]
     Official,
-    /// Route Mojang, Piston, Fabric, Forge, NeoForge, and authlib-injector URLs through BMCLAPI.
+    /// Route Mojang, Piston, Fabric, Quilt, Forge, NeoForge, LiteLoader, and authlib-injector URLs through BMCLAPI.
     Bmclapi,
     /// Route Modrinth and CurseForge API and download CDN URLs through MCIMirror.
     Mcim,
     /// Combines BMCLAPI (Mojang/Loaders/ALI) and MCIM (Modrinth/CurseForge).
+    ///
+    /// Zero-allocation preset equivalent to `Mirror::Combined(vec![Mirror::Bmclapi, Mirror::Mcim])`.
     China,
     /// Applies multiple mirrors in order (first matching rule wins).
     Combined(Vec<Mirror>),
@@ -135,81 +138,64 @@ impl Mirror {
     /// Rewrites `url` according to this mirror configuration, returning the original URL
     /// if no rule matches.
     pub fn rewrite_url(&self, url: &str) -> String {
-        match self {
-            Mirror::Official => url.to_string(),
-            Mirror::Bmclapi => {
-                apply_static_rules(BMCLAPI_RULES, url).unwrap_or_else(|| url.to_string())
-            }
-            Mirror::Mcim => apply_static_rules(MCIM_RULES, url).unwrap_or_else(|| url.to_string()),
-            Mirror::China => apply_static_rules(BMCLAPI_RULES, url)
-                .or_else(|| apply_static_rules(MCIM_RULES, url))
-                .unwrap_or_else(|| url.to_string()),
-            Mirror::Combined(mirrors) => {
-                for mirror in mirrors {
-                    let rewritten = mirror.rewrite_url(url);
-                    if rewritten != url {
-                        return rewritten;
-                    }
-                }
-                url.to_string()
-            }
-            Mirror::Custom(rules) => {
-                for rule in rules {
-                    if let Some(rewritten) = rule.apply(url) {
-                        return rewritten;
-                    }
-                }
-                url.to_string()
-            }
-        }
+        let mut first = None;
+        self.visit_mirror_candidates(url, &mut |rewritten| {
+            first = Some(rewritten);
+            false
+        });
+        first.unwrap_or_else(|| url.to_string())
     }
 
     /// Returns `true` if `self` rewrites `url` to a different target URL.
     pub fn is_rewritten(&self, url: &str) -> bool {
-        self.rewrite_url(url) != url
+        let mut found = false;
+        self.visit_mirror_candidates(url, &mut |_| {
+            found = true;
+            false
+        });
+        found
     }
 
     /// Returns all distinct candidate URLs for `official_url` in priority order
     /// (matching mirror URLs first, followed by `official_url` as the final fallback).
     pub fn candidate_urls(&self, official_url: &str) -> Vec<String> {
         let mut out = Vec::new();
-        self.collect_mirror_candidates(official_url, &mut out);
+        self.visit_mirror_candidates(official_url, &mut |rewritten| {
+            push_unique(&mut out, rewritten);
+            true
+        });
         push_unique(&mut out, official_url.to_string());
         out
     }
 
-    fn collect_mirror_candidates(&self, official_url: &str, out: &mut Vec<String>) {
+    fn visit_mirror_candidates(
+        &self,
+        official_url: &str,
+        visit: &mut impl FnMut(String) -> bool,
+    ) -> bool {
         match self {
-            Mirror::Official => {}
-            Mirror::Bmclapi => push_static_rule(BMCLAPI_RULES, official_url, out),
-            Mirror::Mcim => push_static_rule(MCIM_RULES, official_url, out),
+            Mirror::Official => true,
+            Mirror::Bmclapi => visit_static_rules(BMCLAPI_RULES, official_url, visit),
+            Mirror::Mcim => visit_static_rules(MCIM_RULES, official_url, visit),
             Mirror::China => {
-                push_static_rule(BMCLAPI_RULES, official_url, out);
-                push_static_rule(MCIM_RULES, official_url, out);
+                visit_static_rules(BMCLAPI_RULES, official_url, visit)
+                    && visit_static_rules(MCIM_RULES, official_url, visit)
             }
-            Mirror::Combined(mirrors) => {
-                for mirror in mirrors {
-                    mirror.collect_mirror_candidates(official_url, out);
-                }
-            }
+            Mirror::Combined(mirrors) => mirrors
+                .iter()
+                .all(|m| m.visit_mirror_candidates(official_url, visit)),
             Mirror::Custom(rules) => {
                 for rule in rules {
                     if let Some(rewritten) = rule.apply(official_url)
                         && rewritten != official_url
+                        && !visit(rewritten)
                     {
-                        push_unique(out, rewritten);
+                        return false;
                     }
                 }
+                true
             }
         }
-    }
-}
-
-fn push_static_rule(rules: &[(&str, &str)], official_url: &str, out: &mut Vec<String>) {
-    if let Some(rewritten) = apply_static_rules(rules, official_url)
-        && rewritten != official_url
-    {
-        push_unique(out, rewritten);
     }
 }
 
@@ -219,13 +205,21 @@ fn push_unique(out: &mut Vec<String>, url: String) {
     }
 }
 
-fn apply_static_rules(rules: &[(&str, &str)], url: &str) -> Option<String> {
+fn visit_static_rules(
+    rules: &[(&str, &str)],
+    official_url: &str,
+    visit: &mut impl FnMut(String) -> bool,
+) -> bool {
     for (from, to) in rules {
-        if let Some(rest) = url.strip_prefix(from)
+        if let Some(rest) = official_url.strip_prefix(from)
             && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
         {
-            return Some(format!("{to}{rest}"));
+            let rewritten = format!("{to}{rest}");
+            if rewritten != official_url {
+                return visit(rewritten);
+            }
+            return true;
         }
     }
-    None
+    true
 }

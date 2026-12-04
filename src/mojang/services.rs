@@ -1,23 +1,18 @@
+use reqwest::header::AUTHORIZATION;
 use reqwest::multipart::{Form, Part};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::models::services::{
-    EntitlementsResponse, MinecraftProfile, NameAvailability, NameChangeInfo, PlayerAttributes,
-    PlayerCertificates, SkinVariant,
+    Blocklist, EntitlementsResponse, MinecraftProfile, NameAvailability, NameChangeInfo,
+    PlayerAttributes, PlayerCertificates, SkinVariant, UpdatePlayerAttributesRequest,
 };
 use super::{Authed, DEFAULT_MINECRAFT_SERVICES_URL, DEFAULT_SESSIONSERVER_URL};
 use crate::error::Result;
+use crate::http::bearer_header;
+use crate::profile::JoinServerBody;
 use crate::util::encode_path_segment;
 use crate::uuid::McUuid;
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct JoinServerBody<'a> {
-    access_token: &'a str,
-    selected_profile: McUuid,
-    server_id: &'a str,
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,21 +33,38 @@ struct ShowCapeBody<'a> {
 }
 
 impl<'a> Authed<'a> {
-    async fn send_services<F>(&self, path: &str, mut build: F) -> Result<reqwest::Response>
+    async fn send_services_inner<F>(
+        &self,
+        path: &str,
+        idempotent: bool,
+        mut build: F,
+    ) -> Result<reqwest::Response>
     where
         F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
     {
         let url = self.client.url(DEFAULT_MINECRAFT_SERVICES_URL, path);
-        self.client
-            .http
-            .send_direct(&url, |client, target| {
-                build(client, target).bearer_auth(self.token)
-            })
-            .await
+        let auth = bearer_header(self.token)?;
+        let req_fn = |client: &reqwest::Client, target: &str| {
+            build(client, target).header(AUTHORIZATION, auth.clone())
+        };
+        if idempotent {
+            self.client.http.send_direct_idempotent(&url, req_fn).await
+        } else {
+            self.client.http.send_direct(&url, req_fn).await
+        }
+    }
+
+    async fn send_services<F>(&self, path: &str, build: F) -> Result<reqwest::Response>
+    where
+        F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+    {
+        self.send_services_inner(path, false, build).await
     }
 
     async fn get_services<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
-        let resp = self.send_services(path, |c, t| c.get(t)).await?;
+        let resp = self
+            .send_services_inner(path, true, |c, t| c.get(t))
+            .await?;
         Ok(resp.json().await?)
     }
 
@@ -154,7 +166,7 @@ impl<'a> Authed<'a> {
         let url = self
             .client
             .url(DEFAULT_MINECRAFT_SERVICES_URL, "/minecraft/profile/skins");
-        let token = self.token;
+        let auth = bearer_header(self.token)?;
         let variant_str = variant.as_str();
 
         let resp = self
@@ -168,7 +180,10 @@ impl<'a> Authed<'a> {
                 let form = Form::new()
                     .text("variant", variant_str)
                     .part("file", file_part);
-                client.post(target).bearer_auth(token).multipart(form)
+                client
+                    .post(target)
+                    .header(AUTHORIZATION, auth)
+                    .multipart(form)
             })
             .await?;
         Ok(resp.json().await?)
@@ -192,7 +207,7 @@ impl<'a> Authed<'a> {
     }
 
     /// Hides the active cape via `DELETE /minecraft/profile/capes/active`
-    /// (<https://minecraft.wiki/w/Mojang_API#Hide_cape>, returns `200 OK` with empty body).
+    /// (returns `200 OK` with empty body).
     pub async fn hide_cape(&self) -> Result<()> {
         self.delete_services("/minecraft/profile/capes/active")
             .await
@@ -206,7 +221,7 @@ impl<'a> Authed<'a> {
     /// Updates player attributes via `POST /player/attributes`.
     pub async fn update_player_attributes(
         &self,
-        attributes: &serde_json::Value,
+        attributes: &UpdatePlayerAttributesRequest,
     ) -> Result<PlayerAttributes> {
         self.post_services_json("/player/attributes", attributes)
             .await
@@ -221,7 +236,7 @@ impl<'a> Authed<'a> {
     }
 
     /// Fetches the player's privacy blocklist via `GET /privacy/blocklist`.
-    pub async fn blocklist(&self) -> Result<serde_json::Value> {
+    pub async fn blocklist(&self) -> Result<Blocklist> {
         self.get_services("/privacy/blocklist").await
     }
 }

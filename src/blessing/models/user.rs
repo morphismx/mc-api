@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-/// Account permission level in Blessing Skin (<https://blessing.netlify.app/api/admin.html>).
+/// Account permission level in Blessing Skin.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum UserPermission {
     Banned,
@@ -63,7 +64,7 @@ crate::util::impl_redacted_debug!(LoginData {
     redacted: token,
 });
 
-/// User account details returned by `GET /api/user` and admin user lists.
+/// User account details returned by `GET /api/user`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct BlessingUser {
     pub uid: u64,

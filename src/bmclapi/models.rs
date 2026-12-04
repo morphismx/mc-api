@@ -1,54 +1,58 @@
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::error::Result;
 
-/// Official LiteLoader `versions.json` manifest.
+/// Forge build entry returned by BMCLAPI `/forge/minecraft/{mcversion}`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct LiteLoaderManifest {
+pub struct BmclapiForgeEntry {
+    #[serde(rename = "_id", default)]
+    pub id: Option<String>,
+    pub build: u32,
+    #[serde(rename = "mcversion")]
+    pub mc_version: String,
+    pub version: String,
     #[serde(default)]
-    pub meta: serde_json::Value,
+    pub branch: Option<String>,
     #[serde(default)]
-    pub versions: HashMap<String, LiteLoaderMcVersions>,
+    pub modified: Option<String>,
+    #[serde(default)]
+    pub files: Vec<BmclapiForgeFile>,
 }
 
-/// LiteLoader builds grouped under a single Minecraft version.
+/// Individual downloadable artifact entry inside [`BmclapiForgeEntry`].
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct LiteLoaderMcVersions {
+pub struct BmclapiForgeFile {
+    pub format: String,
+    pub category: String,
     #[serde(default)]
-    pub artefacts: HashMap<String, HashMap<String, LiteLoaderArtifact>>,
-    #[serde(default)]
-    pub snapshots: Option<serde_json::Value>,
-    #[serde(default)]
-    pub repo: Option<serde_json::Value>,
+    pub hash: Option<String>,
 }
 
-/// Individual LiteLoader build descriptor.
+/// NeoForge build entry returned by BMCLAPI `/neoforge/list/{mcversion}`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LiteLoaderArtifact {
-    pub file: String,
+pub struct BmclapiNeoForgeEntry {
+    #[serde(rename = "_id", default)]
+    pub id: Option<String>,
+    pub raw_version: String,
     pub version: String,
-    pub md5: String,
-    pub timestamp: String,
+    #[serde(rename = "mcversion")]
+    pub mc_version: String,
     #[serde(default)]
-    pub tweak_class: Option<String>,
-    #[serde(default)]
-    pub libraries: Vec<serde_json::Value>,
+    pub installer_path: Option<String>,
 }
 
-/// LiteLoader build entry returned by BMCLAPI `/liteloader/list`
-/// (<https://bmclapidoc.bangbang93.com/>).
+/// LiteLoader build entry returned by BMCLAPI `/liteloader/list`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct BmclapiLiteLoaderEntry {
     pub version: String,
-    pub mcversion: String,
+    #[serde(rename = "mcversion")]
+    pub mc_version: String,
     #[serde(default)]
     pub build: Option<serde_json::Value>,
     #[serde(rename = "type", default)]
-    pub type_field: Option<String>,
+    pub release_type: Option<String>,
 }
 
 /// OptiFine version entry returned by BMCLAPI `/optifine/{mcversion}` and `/optifine/versionlist`.
@@ -56,7 +60,8 @@ pub struct BmclapiLiteLoaderEntry {
 pub struct OptiFineVersionEntry {
     #[serde(rename = "_id", default)]
     pub id: Option<String>,
-    pub mcversion: String,
+    #[serde(rename = "mcversion")]
+    pub mc_version: String,
     pub patch: String,
     #[serde(rename = "type")]
     pub optifine_type: String,
@@ -67,7 +72,7 @@ impl OptiFineVersionEntry {
     /// Builds the BMCLAPI download URL (`<bmclapi_base>/optifine/{mcversion}/{type}/{patch}`).
     pub fn bmclapi_download_url(&self, bmclapi_base: &str) -> Result<Url> {
         let base = bmclapi_base.trim_end_matches('/');
-        let mc = crate::util::encode_path_segment(&self.mcversion)?;
+        let mc = crate::util::encode_path_segment(&self.mc_version)?;
         let kind = crate::util::encode_path_segment(&self.optifine_type)?;
         let patch = crate::util::encode_path_segment(&self.patch)?;
         Ok(Url::parse(&format!("{base}/optifine/{mc}/{kind}/{patch}"))?)

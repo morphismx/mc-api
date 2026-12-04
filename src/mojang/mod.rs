@@ -1,7 +1,13 @@
 //! Mojang / Microsoft authentication chain, public session/UUID lookups,
-//! Minecraft Services profile/skin/cape management, and Piston Meta manifests.
+//! Minecraft Services profile/skin/cape management, Piston Meta manifests,
+//! and Minecraft Launcher Content (news & Java patch notes).
+//!
+//! Reference specs:
+//! - Mojang API: <https://minecraft.wiki/w/Mojang_API>
+//! - Microsoft Authentication: <https://minecraft.wiki/w/Microsoft_authentication>
 
 mod auth;
+mod content;
 pub mod models;
 mod piston;
 mod public;
@@ -9,19 +15,18 @@ mod services;
 
 use crate::error::Result;
 use crate::http::HttpCore;
-use crate::mirror::Mirror;
 use crate::util::{define_authed, trim_trailing_slash};
 
 pub const DEFAULT_MS_OAUTH_URL: &str = "https://login.microsoftonline.com";
 pub const DEFAULT_XBL_AUTH_URL: &str = "https://user.auth.xboxlive.com";
 pub const DEFAULT_XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com";
-pub const DEFAULT_API_MOJANG_URL: &str = "https://api.mojang.com";
 pub const DEFAULT_SESSIONSERVER_URL: &str = "https://sessionserver.mojang.com";
 pub const DEFAULT_MINECRAFT_SERVICES_URL: &str = "https://api.minecraftservices.com";
 pub const DEFAULT_PISTON_META_URL: &str = "https://piston-meta.mojang.com";
+pub const DEFAULT_LAUNCHER_CONTENT_URL: &str = "https://launchercontent.mojang.com";
 
-/// Known Xbox Live XSTS rejection reason codes (`XErr`) per
-/// <https://minecraft.wiki/w/Microsoft_authentication#Authenticate_with_XSTS>.
+/// Known Xbox Live XSTS rejection reason codes (`XErr`).
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum XstsErrorKind {
     /// `2148916227`: Xbox account is banned.
@@ -65,7 +70,7 @@ pub struct XstsError {
 }
 
 /// Async client covering Microsoft-to-Minecraft authentication, Mojang public endpoints,
-/// Minecraft Services account/skin/cape management, and Piston Meta manifests.
+/// Minecraft Services account/skin/cape management, Piston Meta manifests, and Launcher Content.
 #[derive(Clone, Debug)]
 pub struct MojangClient {
     pub(crate) http: HttpCore,
@@ -73,12 +78,10 @@ pub struct MojangClient {
 }
 
 impl MojangClient {
-    /// Creates a [`MojangClient`] with a default [`HttpCore`].
     pub fn new() -> Result<Self> {
         Ok(Self::from_http(HttpCore::new()?))
     }
 
-    /// Creates a [`MojangClient`] sharing an existing [`HttpCore`].
     pub const fn from_http(http: HttpCore) -> Self {
         Self {
             http,
@@ -97,14 +100,8 @@ impl MojangClient {
         Authed::new(self, mc_access_token)
     }
 
-    /// Returns the underlying shared [`HttpCore`].
     pub fn http(&self) -> &HttpCore {
         &self.http
-    }
-
-    /// Returns the configured [`Mirror`].
-    pub fn mirror(&self) -> &Mirror {
-        self.http.mirror()
     }
 
     pub(crate) fn url(&self, official_base: &str, path: &str) -> String {

@@ -28,16 +28,12 @@ impl CurseForgeClient {
     }
 
     /// Fetches a single mod via `GET /v1/mods/{modId}`.
-    pub async fn get_mod(&self, mod_id: u32) -> Result<Mod> {
+    pub async fn mod_info(&self, mod_id: u32) -> Result<Mod> {
         self.get_data(&format!("/v1/mods/{mod_id}")).await
     }
 
     /// Batch-fetches mods by IDs via `POST /v1/mods`.
-    pub async fn get_mods(
-        &self,
-        mod_ids: &[u32],
-        filter_pc_only: Option<bool>,
-    ) -> Result<Vec<Mod>> {
+    pub async fn mods(&self, mod_ids: &[u32], filter_pc_only: Option<bool>) -> Result<Vec<Mod>> {
         self.post_data(
             "/v1/mods",
             &ModIdsBody {
@@ -48,33 +44,13 @@ impl CurseForgeClient {
         .await
     }
 
-    /// Batch-fetches arbitrarily many mods by splitting `mod_ids` into chunks of `chunk_size`.
-    pub async fn get_mods_chunked(
-        &self,
-        mod_ids: &[u32],
-        filter_pc_only: Option<bool>,
-        chunk_size: usize,
-    ) -> Result<Vec<Mod>> {
-        if mod_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut all = Vec::with_capacity(mod_ids.len());
-        for chunk in mod_ids.chunks(chunk_size.max(1)) {
-            all.extend(self.get_mods(chunk, filter_pc_only).await?);
-        }
-        Ok(all)
-    }
-
     /// Fetches featured, popular, and recently updated mods via `POST /v1/mods/featured`.
-    pub async fn get_featured_mods(
-        &self,
-        req: &FeaturedModsRequest,
-    ) -> Result<FeaturedModsResponse> {
+    pub async fn featured_mods(&self, req: &FeaturedModsRequest) -> Result<FeaturedModsResponse> {
         self.post_data("/v1/mods/featured", req).await
     }
 
     /// Fetches a mod's full HTML description via `GET /v1/mods/{modId}/description`.
-    pub async fn get_mod_description(
+    pub async fn mod_description(
         &self,
         mod_id: u32,
         raw: Option<bool>,

@@ -8,7 +8,9 @@ pub mod models;
 #[cfg_attr(docsrs, doc(cfg(feature = "yggdrasil-verify")))]
 pub mod verify;
 
-use reqwest::header::{ACCEPT_CHARSET, HeaderValue};
+use std::collections::HashSet;
+
+use reqwest::header::{ACCEPT_CHARSET, AUTHORIZATION, HeaderValue};
 use reqwest::multipart::{Form, Part};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -20,7 +22,8 @@ use self::models::{
     TokenPairRequest,
 };
 use crate::error::{Error, Result};
-use crate::http::HttpCore;
+use crate::http::{HttpCore, bearer_header};
+use crate::profile::JoinServerBody;
 use crate::util::define_authed;
 use crate::uuid::McUuid;
 
@@ -34,14 +37,6 @@ struct HasJoinedQuery<'a> {
     ip: Option<&'a str>,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct JoinServerBody<'a> {
-    access_token: &'a str,
-    selected_profile: McUuid,
-    server_id: &'a str,
-}
-
 /// Async client for Yggdrasil authentication, session, and profile endpoints.
 #[derive(Clone, Debug)]
 pub struct YggdrasilClient {
@@ -50,17 +45,20 @@ pub struct YggdrasilClient {
 }
 
 impl YggdrasilClient {
-    /// Creates a new [`YggdrasilClient`] pointing at `api_root` with a default [`HttpCore`].
     pub fn new(api_root: impl Into<String>) -> Result<Self> {
-        Ok(Self::from_http(HttpCore::new()?, api_root))
+        Self::from_http(HttpCore::new()?, api_root)
     }
 
     /// Creates a new [`YggdrasilClient`] sharing an existing [`HttpCore`].
-    pub fn from_http(http: HttpCore, api_root: impl Into<String>) -> Self {
-        Self {
-            api_root: normalize_api_root(&api_root.into()),
+    ///
+    /// Returns [`Error::Url`] or [`Error::InvalidInput`] if `api_root` is not a valid
+    /// `http://` or `https://` URL.
+    pub fn from_http(http: HttpCore, api_root: impl Into<String>) -> Result<Self> {
+        let parsed = crate::util::validate_http_url(&api_root.into())?;
+        Ok(Self {
+            api_root: normalize_url(&parsed),
             http,
-        }
+        })
     }
 
     /// Discovers the real Yggdrasil API root using the authlib-injector ALI header
@@ -77,15 +75,19 @@ impl YggdrasilClient {
         }
 
         let mut current = initial;
+        let mut visited = HashSet::new();
         for _hop in 0..5 {
+            visited.insert(normalize_url(&current));
             let response = http
-                .send_direct(current.as_str(), |client, url| client.get(url))
+                .send_direct_idempotent(current.as_str(), |client, url| client.get(url))
                 .await?;
             let final_url = response.url().clone();
+            let final_norm = normalize_url(&final_url);
+            visited.insert(final_norm.clone());
 
             let Some(raw_loc) = response.headers().get(ALI_HEADER) else {
                 return Ok(Self {
-                    api_root: normalize_url(&final_url),
+                    api_root: final_norm,
                     http,
                 });
             };
@@ -105,27 +107,26 @@ impl YggdrasilClient {
                 return Err(Error::InvalidAliLocation);
             }
 
-            if normalize_url(&next) == normalize_url(&final_url) {
+            let next_norm = normalize_url(&next);
+            if next_norm == final_norm {
                 return Ok(Self {
-                    api_root: normalize_url(&next),
+                    api_root: next_norm,
                     http,
                 });
+            }
+            if visited.contains(&next_norm) {
+                return Err(Error::InvalidAliLocation);
             }
             current = next;
         }
 
-        Ok(Self {
-            api_root: normalize_url(&current),
-            http,
-        })
+        Err(Error::InvalidAliLocation)
     }
 
-    /// Returns the normalized Yggdrasil API root URL.
     pub fn api_root(&self) -> &str {
         &self.api_root
     }
 
-    /// Returns the underlying shared [`HttpCore`].
     pub fn http(&self) -> &HttpCore {
         &self.http
     }
@@ -138,17 +139,21 @@ impl YggdrasilClient {
     /// Fetches the raw and parsed server metadata document from `GET /`.
     pub async fn metadata_document(&self) -> Result<MetadataDocument> {
         let url = format!("{}/", self.api_root);
-        let resp = self
-            .http
-            .send_with(&url, |client, target| {
-                client
-                    .get(target)
-                    .header(ACCEPT_CHARSET, HeaderValue::from_static("UTF-8"))
-            })
-            .await?;
-        let raw_json = resp.text().await?;
-        let metadata: ServerMetadata = serde_json::from_str(&raw_json)?;
-        Ok(MetadataDocument { metadata, raw_json })
+        self.http
+            .send_and_map(
+                &url,
+                |client, target| {
+                    client
+                        .get(target)
+                        .header(ACCEPT_CHARSET, HeaderValue::from_static("UTF-8"))
+                },
+                |resp| async move {
+                    let raw_json = resp.text().await?;
+                    let metadata: ServerMetadata = serde_json::from_str(&raw_json)?;
+                    Ok(MetadataDocument { metadata, raw_json })
+                },
+            )
+            .await
     }
 
     /// Fetches parsed server metadata from `GET /`.
@@ -172,7 +177,7 @@ impl YggdrasilClient {
         let url = self.endpoint("/authserver/validate");
         match self
             .http
-            .send_direct(&url, |client, target| client.post(target).json(req))
+            .send_direct_idempotent(&url, |client, target| client.post(target).json(req))
             .await
         {
             Ok(_) => Ok(true),
@@ -235,16 +240,14 @@ impl YggdrasilClient {
     }
 
     /// Looks up UUIDs and canonical names for up to 10 usernames via `POST /api/profiles/minecraft`.
-    pub async fn lookup_profiles_by_names(
-        &self,
-        names: &[&str],
-    ) -> Result<Vec<ProfileLookupEntry>> {
+    pub async fn profiles_by_names(&self, names: &[&str]) -> Result<Vec<ProfileLookupEntry>> {
         if names.is_empty() || names.len() > 10 {
             return Err(Error::InvalidInput(
-                "lookup_profiles_by_names accepts between 1 and 10 usernames".to_string(),
+                "profiles_by_names accepts between 1 and 10 usernames".to_string(),
             ));
         }
-        self.post_yggdrasil("/api/profiles/minecraft", names).await
+        self.post_yggdrasil_inner("/api/profiles/minecraft", names, true)
+            .await
     }
 
     fn endpoint(&self, path: &str) -> String {
@@ -256,17 +259,28 @@ impl YggdrasilClient {
         path: &str,
         body: &B,
     ) -> Result<T> {
+        self.post_yggdrasil_inner(path, body, false).await
+    }
+
+    async fn post_yggdrasil_inner<B: Serialize + ?Sized, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+        idempotent: bool,
+    ) -> Result<T> {
         let url = self.endpoint(path);
-        let resp = self
-            .http
-            .send_direct(&url, |client, target| {
-                client
-                    .post(target)
-                    .header(ACCEPT_CHARSET, HeaderValue::from_static("UTF-8"))
-                    .json(body)
-            })
-            .await
-            .map_err(map_yggdrasil_error)?;
+        let build = |client: &reqwest::Client, target: &str| {
+            client
+                .post(target)
+                .header(ACCEPT_CHARSET, HeaderValue::from_static("UTF-8"))
+                .json(body)
+        };
+        let resp = if idempotent {
+            self.http.send_direct_idempotent(&url, build).await
+        } else {
+            self.http.send_direct(&url, build).await
+        }
+        .map_err(map_yggdrasil_error)?;
         Ok(resp.json::<T>().await?)
     }
 }
@@ -305,7 +319,7 @@ impl<'a> Authed<'a> {
             profile_uuid.to_undashed(),
             texture_type.as_path_segment()
         ));
-        let token = self.token;
+        let auth = bearer_header(self.token)?;
         let model_val = model.as_form_value();
 
         self.client
@@ -319,7 +333,10 @@ impl<'a> Authed<'a> {
                 if texture_type == TextureType::Skin {
                     form = form.text("model", model_val);
                 }
-                client.put(target).bearer_auth(token).multipart(form)
+                client
+                    .put(target)
+                    .header(AUTHORIZATION, auth)
+                    .multipart(form)
             })
             .await
             .map_err(map_yggdrasil_error)?;
@@ -337,10 +354,11 @@ impl<'a> Authed<'a> {
             profile_uuid.to_undashed(),
             texture_type.as_path_segment()
         ));
+        let auth = bearer_header(self.token)?;
         self.client
             .http
             .send_direct(&url, |client, target| {
-                client.delete(target).bearer_auth(self.token)
+                client.delete(target).header(AUTHORIZATION, auth.clone())
             })
             .await
             .map_err(map_yggdrasil_error)?;
@@ -353,18 +371,6 @@ fn normalize_url(url: &Url) -> String {
     clean.set_query(None);
     clean.set_fragment(None);
     clean.as_str().trim_end_matches('/').to_string()
-}
-
-fn normalize_api_root(raw: &str) -> String {
-    if let Ok(url) = Url::parse(raw) {
-        normalize_url(&url)
-    } else {
-        raw.split(['?', '#'])
-            .next()
-            .unwrap_or(raw)
-            .trim_end_matches('/')
-            .to_string()
-    }
 }
 
 fn map_yggdrasil_error(err: Error) -> Error {

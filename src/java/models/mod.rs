@@ -3,9 +3,8 @@ pub mod azul;
 pub mod mojang;
 
 pub use adoptium::{
-    AdoptiumAssetFilter, AdoptiumAvailableReleases, AdoptiumBinary, AdoptiumBinaryAsset,
-    AdoptiumImageType, AdoptiumJvmImpl, AdoptiumPackage, AdoptiumRelease, AdoptiumReleaseType,
-    AdoptiumVersionData,
+    AdoptiumAssetQuery, AdoptiumAvailableReleases, AdoptiumBinary, AdoptiumBinaryAsset,
+    AdoptiumImageType, AdoptiumPackage, AdoptiumRelease, AdoptiumReleaseType, AdoptiumVersionData,
 };
 pub use azul::{AzulPackage, AzulPackageDetail, AzulPackageQuery};
 pub use mojang::{

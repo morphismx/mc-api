@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 /// Modrinth project kind.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum ProjectType {
@@ -17,7 +18,6 @@ pub enum ProjectType {
 }
 
 impl ProjectType {
-    /// Returns the lowercase wire name.
     pub const fn as_str(self) -> &'static str {
         match self {
             ProjectType::Mod => "mod",
@@ -32,6 +32,7 @@ impl ProjectType {
 }
 
 /// Publication status of a Modrinth project.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectStatus {
@@ -49,6 +50,7 @@ pub enum ProjectStatus {
 }
 
 /// Requested status when submitting or creating a project.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum RequestedStatus {
@@ -62,6 +64,7 @@ pub enum RequestedStatus {
 }
 
 /// Client/server side compatibility level.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum SideSupport {
@@ -73,7 +76,6 @@ pub enum SideSupport {
 }
 
 impl SideSupport {
-    /// Returns the lowercase wire name.
     pub const fn as_str(self) -> &'static str {
         match self {
             SideSupport::Required => "required",
@@ -115,6 +117,14 @@ pub struct LicenseRef {
     pub url: Option<Url>,
 }
 
+/// Moderation notice attached to a Modrinth [`Project`].
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
+pub struct ModeratorMessage {
+    pub message: String,
+    #[serde(default)]
+    pub body: Option<String>,
+}
+
 /// Complete Modrinth project object returned by `/v2/project/{id|slug}`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Project {
@@ -137,7 +147,7 @@ pub struct Project {
     #[serde(default)]
     pub requested_status: Option<RequestedStatus>,
     #[serde(default)]
-    pub moderator_message: Option<serde_json::Value>,
+    pub moderator_message: Option<ModeratorMessage>,
     pub license: LicenseRef,
     pub client_side: SideSupport,
     pub server_side: SideSupport,
@@ -188,7 +198,9 @@ pub struct ProjectDependencies {
     pub versions: Vec<super::Version>,
 }
 
-/// In-memory file payload for multipart upload endpoints (icons, gallery images, version files).
+/// In-memory file payload for multipart upload endpoints (project creation icon and version files).
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug)]
 pub struct UploadFile {
     pub file_name: String,
@@ -196,8 +208,9 @@ pub struct UploadFile {
     pub bytes: Vec<u8>,
 }
 
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 impl UploadFile {
-    /// Creates an [`UploadFile`] with explicit metadata and bytes.
     pub fn new(file_name: impl Into<String>, mime_type: impl Into<String>, bytes: Vec<u8>) -> Self {
         Self {
             file_name: file_name.into(),
@@ -208,6 +221,8 @@ impl UploadFile {
 }
 
 /// Payload for creating a new project via `POST /v2/project`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Serialize)]
 pub struct CreateProjectRequest {
     pub slug: String,
@@ -236,6 +251,8 @@ pub struct CreateProjectRequest {
 }
 
 /// Patch payload for `PATCH /v2/project/{id|slug}`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ModifyProjectRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -273,6 +290,8 @@ pub struct ModifyProjectRequest {
 }
 
 /// Bulk patch payload for `PATCH /v2/projects`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct BulkEditProjectsRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -294,6 +313,8 @@ pub struct BulkEditProjectsRequest {
 }
 
 /// Query parameters for `POST /v2/project/{id|slug}/gallery`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Serialize)]
 pub struct GalleryImageParams {
     pub ext: String,
@@ -304,6 +325,8 @@ pub struct GalleryImageParams {
 }
 
 /// Query parameters for `PATCH /v2/project/{id|slug}/gallery`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Serialize)]
 pub struct ModifyGalleryImageParams {
     pub url: Url,
@@ -314,6 +337,8 @@ pub struct ModifyGalleryImageParams {
 }
 
 /// Request payload for `POST /v2/project/{id|slug}/schedule`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Serialize)]
 pub struct ScheduleProjectRequest {
     pub time: DateTime<Utc>,

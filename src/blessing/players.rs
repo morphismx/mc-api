@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use super::models::{BlessingPlayer, BlessingUser, SignInResult};
+use super::models::BlessingPlayer;
 use super::{Authed, NameBody};
 use crate::error::Result;
 
@@ -19,24 +19,8 @@ struct ClearTexturesBody<'a> {
 }
 
 impl<'a> Authed<'a> {
-    /// Logs out and revokes the active token via `POST /api/auth/logout`.
-    pub async fn logout(&self) -> Result<()> {
-        self.post_unit("/auth/logout", &serde_json::json!({})).await
-    }
-
-    /// Fetches the authenticated user's profile via `GET /api/user`.
-    pub async fn current_user(&self) -> Result<BlessingUser> {
-        self.get_envelope("/user").await
-    }
-
-    /// Performs the daily check-in reward via `POST /api/user/sign`.
-    pub async fn daily_sign_in(&self) -> Result<SignInResult> {
-        self.post_envelope("/user/sign", &serde_json::json!({}))
-            .await
-    }
-
     /// Lists all game profiles belonging to the user via `GET /api/players`.
-    pub async fn list_players(&self) -> Result<Vec<BlessingPlayer>> {
+    pub async fn players(&self) -> Result<Vec<BlessingPlayer>> {
         self.get_envelope("/players").await
     }
 

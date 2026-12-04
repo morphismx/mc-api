@@ -1,24 +1,7 @@
-#[cfg(feature = "http")]
-use std::time::{SystemTime, UNIX_EPOCH};
-
-#[cfg(feature = "http")]
-use reqwest::header::HeaderMap;
 use thiserror::Error;
 
-/// Rate-limit metadata extracted from HTTP response headers.
-#[cfg(feature = "http")]
-#[cfg_attr(docsrs, doc(cfg(feature = "http")))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct RateLimitInfo {
-    /// Seconds to wait before retrying (`Retry-After` or `X-Ratelimit-Reset`).
-    pub retry_after_secs: Option<u64>,
-    /// Maximum requests allowed in the current window (`X-Ratelimit-Limit`).
-    pub limit: Option<u32>,
-    /// Remaining requests in the current window (`X-Ratelimit-Remaining`).
-    pub remaining: Option<u32>,
-}
-
 /// Unified error type returned across all `mcapi` modules.
+#[non_exhaustive]
 #[derive(Debug, Error)]
 pub enum Error {
     #[cfg(feature = "http")]
@@ -41,9 +24,9 @@ pub enum Error {
 
     #[cfg(feature = "http")]
     #[cfg_attr(docsrs, doc(cfg(feature = "http")))]
-    #[error("rate limit exceeded, retry after {retry_after_secs}s")]
+    #[error("{}", format_rate_limit(*retry_after_secs))]
     RateLimitExceeded {
-        retry_after_secs: u64,
+        retry_after_secs: Option<u64>,
         limit: Option<u32>,
         remaining: Option<u32>,
     },
@@ -61,8 +44,11 @@ pub enum Error {
     #[error("invalid input: {0}")]
     InvalidInput(String),
 
-    #[cfg(any(feature = "yggdrasil", feature = "slp"))]
-    #[cfg_attr(docsrs, doc(cfg(any(feature = "yggdrasil", feature = "slp"))))]
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+
+    #[cfg(feature = "profile")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "profile")))]
     #[error("base64 decode error: {0}")]
     Base64(#[from] base64::DecodeError),
 
@@ -70,19 +56,6 @@ pub enum Error {
     #[cfg_attr(docsrs, doc(cfg(feature = "loaders")))]
     #[error("XML parse error: {0}")]
     Xml(#[from] quick_xml::DeError),
-
-    #[cfg(feature = "modrinth")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "modrinth")))]
-    #[error("invalid Modrinth project/version/user ID or slug: {0}")]
-    InvalidIdOrSlug(String),
-
-    #[cfg(feature = "modrinth")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "modrinth")))]
-    #[error("invalid {algorithm} hash: {hash}")]
-    InvalidHash {
-        algorithm: &'static str,
-        hash: String,
-    },
 
     #[cfg(feature = "mojang")]
     #[cfg_attr(docsrs, doc(cfg(feature = "mojang")))]
@@ -128,55 +101,22 @@ pub enum Error {
     #[error("invalid X-Authlib-Injector-API-Location header")]
     InvalidAliLocation,
 
-    #[cfg(feature = "yggdrasil")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "yggdrasil")))]
+    #[cfg(feature = "yggdrasil-verify")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "yggdrasil-verify")))]
     #[error("profile property '{0}' is missing a signature")]
     MissingSignature(String),
 
-    #[cfg(feature = "yggdrasil")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "yggdrasil")))]
+    #[cfg(feature = "yggdrasil-verify")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "yggdrasil-verify")))]
     #[error("invalid profile signature or public key: {0}")]
     InvalidSignature(String),
 
+    /// Blessing Skin API returned a non-zero error code, or `code == 0` with a missing
+    /// expected `data` payload.
     #[cfg(feature = "blessing")]
     #[cfg_attr(docsrs, doc(cfg(feature = "blessing")))]
     #[error("Blessing Skin API returned code {code}: {message}")]
     BlessingApi { code: i32, message: String },
-
-    #[cfg(feature = "blessing")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "blessing")))]
-    #[error("Blessing Skin API response missing expected data field")]
-    MissingData,
-
-    #[cfg(feature = "slp")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "slp")))]
-    #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
-
-    #[cfg(feature = "slp")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "slp")))]
-    #[error("operation timed out")]
-    Timeout,
-
-    #[cfg(feature = "slp")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "slp")))]
-    #[error("malformed VarInt in Minecraft protocol frame")]
-    MalformedVarInt,
-
-    #[cfg(feature = "slp")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "slp")))]
-    #[error("unexpected Minecraft packet ID: 0x{0:02X}")]
-    UnexpectedPacketId(i32),
-
-    #[cfg(feature = "slp")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "slp")))]
-    #[error("packet frame too large: {0} bytes")]
-    FrameTooLarge(usize),
-
-    #[cfg(feature = "slp")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "slp")))]
-    #[error("invalid server status response: {0}")]
-    InvalidResponse(String),
 }
 
 impl Error {
@@ -208,71 +148,10 @@ impl Error {
 /// Unified result alias for `mcapi`.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Parses `Retry-After` (RFC 9110 §10.2.3, <https://datatracker.ietf.org/doc/html/rfc9110#section-10.2.3>)
-/// and `X-Ratelimit-*` headers (Modrinth style, <https://docs.modrinth.com/api/#ratelimits>)
-/// from an HTTP response.
 #[cfg(feature = "http")]
-#[cfg_attr(docsrs, doc(cfg(feature = "http")))]
-pub fn parse_rate_limit_headers(headers: &HeaderMap) -> RateLimitInfo {
-    let retry_after_secs = parse_header::<u64>(headers, "retry-after").or_else(|| {
-        parse_header::<u64>(headers, "x-ratelimit-reset").map(|val| {
-            if val >= 1_000_000_000 {
-                let now = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                val.saturating_sub(now)
-            } else {
-                val
-            }
-        })
-    });
-    let limit = parse_header::<u32>(headers, "x-ratelimit-limit");
-    let remaining = parse_header::<u32>(headers, "x-ratelimit-remaining");
-
-    RateLimitInfo {
-        retry_after_secs,
-        limit,
-        remaining,
-    }
-}
-
-#[cfg(feature = "http")]
-fn parse_header<T: std::str::FromStr>(headers: &HeaderMap, name: &str) -> Option<T> {
-    headers.get(name)?.to_str().ok()?.trim().parse::<T>().ok()
-}
-
-/// Extracts a human-readable error message from a JSON response body when possible.
-#[cfg(feature = "http")]
-pub(crate) fn extract_api_error_message(body: &str, status: reqwest::StatusCode) -> String {
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
-        for key in [
-            "errorMessage",
-            "description",
-            "message",
-            "error_description",
-            "error",
-        ] {
-            if let Some(msg) = value.get(key).and_then(|v| v.as_str())
-                && !msg.trim().is_empty()
-            {
-                return msg.to_string();
-            }
-        }
-    }
-    let trimmed = body.trim();
-    if trimmed.is_empty() {
-        status
-            .canonical_reason()
-            .unwrap_or("unexpected status")
-            .to_string()
-    } else if trimmed.len() > 240 {
-        let end = (0..=240)
-            .rev()
-            .find(|&i| trimmed.is_char_boundary(i))
-            .unwrap_or(0);
-        format!("{}...", &trimmed[..end])
-    } else {
-        trimmed.to_string()
+fn format_rate_limit(retry_after_secs: Option<u64>) -> String {
+    match retry_after_secs {
+        Some(secs) => format!("rate limit exceeded, retry after {secs}s"),
+        None => "rate limit exceeded".to_string(),
     }
 }

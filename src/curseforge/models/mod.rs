@@ -7,10 +7,11 @@ pub mod minecraft;
 pub mod mods;
 
 pub use categories::Category;
-pub use common::{DataEnvelope, MINECRAFT_GAME_ID, PaginatedData, Pagination, SortOrder};
+pub(crate) use common::DataEnvelope;
+pub use common::{MINECRAFT_GAME_ID, PaginatedData, Pagination, SortOrder};
 pub use files::{
     File, FileDependency, FileHash, FileModule, FileRelationType, FileReleaseType, FileStatus,
-    HashAlgo, ModFilesQuery, SortableGameVersion,
+    HashAlgorithm, ModFilesQuery, SortableGameVersion,
 };
 pub use fingerprints::{
     FingerprintFuzzyMatch, FingerprintFuzzyMatchResult, FingerprintMatch, FingerprintMatchesResult,
@@ -25,6 +26,6 @@ pub use minecraft::{
     MinecraftModLoaderVersion,
 };
 pub use mods::{
-    FeaturedModsRequest, FeaturedModsResponse, Mod, ModAsset, ModAuthor, ModLinks, ModLoaderType,
-    ModSearchQuery, ModStatus, ModsSearchSortField,
+    FeaturedModsRequest, FeaturedModsResponse, FileIndex, Mod, ModAsset, ModAuthor, ModLinks,
+    ModLoaderType, ModSearchQuery, ModStatus, ModsSearchSortField,
 };

@@ -13,12 +13,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 pub struct McUuid(pub ::uuid::Uuid);
 
 impl McUuid {
-    /// Wraps a standard `uuid::Uuid`.
     pub const fn new(uuid: ::uuid::Uuid) -> Self {
         Self(uuid)
     }
 
-    /// Generates a random v4 `McUuid`.
     pub fn new_v4() -> Self {
         Self(::uuid::Uuid::new_v4())
     }
@@ -26,8 +24,7 @@ impl McUuid {
     /// Computes the deterministic Minecraft offline-mode UUID for `username`
     /// (`UUID.nameUUIDFromBytes(("OfflinePlayer:" + username).getBytes(UTF_8))`).
     ///
-    /// Implements RFC 4122 §4.3 name-based MD5 (v3) UUID formatting per
-    /// <https://minecraft.wiki/w/UUID>.
+    /// Implements RFC 4122 §4.3 name-based MD5 (v3) UUID formatting.
     pub fn offline_player(username: &str) -> Self {
         let mut hasher = Md5::new();
         hasher.update(b"OfflinePlayer:");
@@ -39,12 +36,10 @@ impl McUuid {
         Self(::uuid::Uuid::from_bytes(bytes))
     }
 
-    /// Returns the inner `uuid::Uuid`.
     pub const fn as_uuid(&self) -> &::uuid::Uuid {
         &self.0
     }
 
-    /// Consumes `self` and returns the inner `uuid::Uuid`.
     pub const fn into_uuid(self) -> ::uuid::Uuid {
         self.0
     }

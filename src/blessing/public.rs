@@ -29,10 +29,7 @@ impl BlessingClient {
     }
 
     /// Searches or lists public textures in the skin library via `GET /skinlib/list`.
-    pub async fn list_skinlib(
-        &self,
-        query: &SkinlibListQuery,
-    ) -> Result<PaginatedList<SkinlibItem>> {
+    pub async fn skinlib(&self, query: &SkinlibListQuery) -> Result<PaginatedList<SkinlibItem>> {
         let url = format!("{}/skinlib/list", self.site_url);
         let resp = self
             .http

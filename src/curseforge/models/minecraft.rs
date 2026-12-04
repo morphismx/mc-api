@@ -1,14 +1,13 @@
-use crate::util::deserialize_optional_url;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::common::define_u8_enum;
 use super::mods::ModLoaderType;
+use crate::util::deserialize_optional_url;
 
 define_u8_enum! {
-    /// Status of a Minecraft game version entry (`1 = Approved, 2 = Deleted, 3 = New`)
-    /// per <https://docs.curseforge.com/rest-api/#tocS_GameVersionStatus>.
+    /// Status of a Minecraft game version entry (`1 = Approved, 2 = Deleted, 3 = New`).
     pub enum GameVersionStatus {
         Approved = 1,
         Deleted = 2,
@@ -17,16 +16,14 @@ define_u8_enum! {
 }
 
 define_u8_enum! {
-    /// Status of a game version type (`1 = Normal, 2 = Deleted`)
-    /// per <https://docs.curseforge.com/rest-api/#tocS_GameVersionTypeStatus>.
+    /// Status of a game version type (`1 = Normal, 2 = Deleted`).
     pub enum GameVersionTypeStatus {
         Normal = 1,
         Deleted = 2,
     }
 }
 
-/// Minecraft game version metadata returned by `GET /v1/minecraft/version`
-/// (<https://docs.curseforge.com/rest-api/#get-minecraft-versions>).
+/// Minecraft game version metadata returned by `GET /v1/minecraft/version`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MinecraftGameVersion {

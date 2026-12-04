@@ -1,17 +1,16 @@
 //! CurseForge Core REST API (v1/v2) client and Murmur2 file fingerprinting.
+//!
+//! Reference spec: <https://docs.curseforge.com/rest-api/>.
 
 mod files;
-pub mod fingerprint;
 mod fingerprints;
 mod games;
 mod minecraft;
 pub mod models;
 mod mods;
+pub mod murmur2;
 
-pub use fingerprint::{
-    Murmur2Hasher, cf_fingerprint, cf_fingerprint_file, cf_fingerprint_read_seek,
-    cf_fingerprint_reader, cf_fingerprint_with_len,
-};
+pub use murmur2::{cf_fingerprint, cf_fingerprint_file, cf_fingerprint_read_seek};
 
 use reqwest::header::HeaderValue;
 use serde::Serialize;
@@ -26,7 +25,7 @@ use crate::util::{impl_redacted_debug, trim_trailing_slash};
 pub const DEFAULT_BASE_URL: &str = "https://api.curseforge.com";
 const API_KEY_HEADER: &str = "x-api-key";
 
-/// Async client for the CurseForge Core REST API (<https://docs.curseforge.com/rest-api/>).
+/// Async client for the CurseForge Core REST API.
 ///
 /// May be constructed with an official `x-api-key`, or without one via
 /// [`CurseForgeClient::with_mirror`] / [`CurseForgeClient::from_http`] (`api_key = None`)
@@ -58,12 +57,14 @@ impl CurseForgeClient {
         Self::from_http(HttpCore::builder().mirror(mirror).build()?, None)
     }
 
-    /// Creates a [`CurseForgeClient`] sharing `http` with an optional official `api_key`.
+    /// Creates a [`CurseForgeClient`] sharing `http` with an optional `api_key`.
     ///
-    /// - When `api_key` is `Some(key)` (non-blank), attaches `x-api-key` only for official
-    ///   requests (never forwarded to third-party mirrors).
+    /// - When `api_key` is `Some(key)` (non-blank), attaches `x-api-key` only to unrewritten
+    ///   requests targeting `base_url` (including custom gateways set via
+    ///   [`CurseForgeClient::with_base_url`], never forwarded to [`Mirror`]-rewritten hosts).
     /// - When `api_key` is `None` (or blank) and `http.mirror()` rewrites [`DEFAULT_BASE_URL`],
-    ///   constructs a keyless mirror client.
+    ///   constructs a keyless mirror client (which skips falling back to official
+    ///   `api.curseforge.com`).
     /// - Otherwise returns [`Error::InvalidInput`].
     pub fn from_http(http: HttpCore, api_key: Option<&str>) -> Result<Self> {
         match api_key.filter(|k| !k.trim().is_empty()) {
@@ -89,31 +90,20 @@ impl CurseForgeClient {
     }
 
     /// Overrides the base API URL (e.g., for mock servers or custom gateways).
+    ///
+    /// Any configured `api_key` will be sent directly to this `base_url` (never to
+    /// [`Mirror`]-rewritten candidates).
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = trim_trailing_slash(base_url);
         self
     }
 
-    /// Returns the configured base API URL.
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
 
-    /// Returns the underlying shared [`HttpCore`].
     pub fn http(&self) -> &HttpCore {
         &self.http
-    }
-
-    fn ensure_target_auth(&self, url: &str) -> Result<()> {
-        if !self.http.mirror().is_rewritten(url)
-            && self.api_key.is_none()
-            && self.base_url == DEFAULT_BASE_URL
-        {
-            return Err(Error::InvalidInput(
-                "CurseForge official API requires an x-api-key".to_string(),
-            ));
-        }
-        Ok(())
     }
 
     async fn send_json<F, T>(&self, path: &str, mut build: F) -> Result<T>
@@ -122,13 +112,17 @@ impl CurseForgeClient {
         T: DeserializeOwned,
     {
         let url = format!("{}{}", self.base_url, path);
-        self.ensure_target_auth(&url)?;
+        // Keyless mirror clients targeting official DEFAULT_BASE_URL cannot authenticate against
+        // api.curseforge.com directly, so skip falling back to official when mirror candidates fail.
+        let allow_official_fallback = self.api_key.is_some() || self.base_url != DEFAULT_BASE_URL;
         self.http
-            .send_json_with(&url, |client, target| {
+            .send_json_with_fallback_policy(&url, allow_official_fallback, |client, target| {
                 let req = build(client, target);
-                // Never leak the developer's private x-api-key to third-party mirrors.
+                // Attach x-api-key only when hitting our configured base_url directly (not a
+                // Mirror-rewritten candidate URL) so keys never leak to third-party mirrors.
+                let is_direct_base_target = target == url;
                 if let Some(ref key) = self.api_key
-                    && target.starts_with(&self.base_url)
+                    && is_direct_base_target
                 {
                     req.header(API_KEY_HEADER, key.clone())
                 } else {

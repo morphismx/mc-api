@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 /// Known platform keys in Mojang's `java-runtime/all.json`.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MojangPlatform {
     Linux,
@@ -27,27 +28,6 @@ impl MojangPlatform {
             MojangPlatform::WindowsX86 => "windows-x86",
             MojangPlatform::WindowsArm64 => "windows-arm64",
         }
-    }
-
-    /// Detects the exact Mojang `all.json` platform for the current host OS and architecture,
-    /// returning `None` when Mojang does not publish an official runtime for the target
-    /// (for example, Linux `aarch64`).
-    pub fn current_host() -> Option<Self> {
-        match (std::env::consts::OS, std::env::consts::ARCH) {
-            ("windows", "x86_64") => Some(MojangPlatform::WindowsX64),
-            ("windows", "x86") => Some(MojangPlatform::WindowsX86),
-            ("windows", "aarch64") => Some(MojangPlatform::WindowsArm64),
-            ("macos", "aarch64") => Some(MojangPlatform::MacOsArm64),
-            ("macos", "x86_64") => Some(MojangPlatform::MacOs),
-            ("linux", "x86_64") => Some(MojangPlatform::Linux),
-            ("linux", "x86") => Some(MojangPlatform::LinuxI386),
-            _ => None,
-        }
-    }
-
-    /// Detects the Mojang `all.json` platform key string for the current host, if supported.
-    pub fn current_host_key() -> Option<&'static str> {
-        Self::current_host().map(Self::as_str)
     }
 }
 
@@ -105,6 +85,7 @@ pub struct MojangRuntimeFileManifest {
 }
 
 /// Individual file, directory, or symlink entry inside [`MojangRuntimeFileManifest`].
+#[non_exhaustive]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum MojangRuntimeFile {

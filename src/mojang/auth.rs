@@ -113,9 +113,8 @@ impl MojangClient {
         Ok(resp.json().await?)
     }
 
-    /// Starts the Microsoft OAuth2 Device Code flow via
-    /// `POST /consumers/oauth2/v2.0/devicecode`
-    /// (RFC 8628, <https://datatracker.ietf.org/doc/html/rfc8628>).
+    /// Starts the RFC 8628 Microsoft OAuth2 Device Code flow via
+    /// `POST /consumers/oauth2/v2.0/devicecode`.
     pub async fn request_ms_device_code(&self, client_id: &str) -> Result<DeviceCodeResponse> {
         self.post_ms_form(
             "/consumers/oauth2/v2.0/devicecode",
@@ -152,9 +151,12 @@ impl MojangClient {
                         "slow_down" => Ok(DeviceCodePollStatus::SlowDown),
                         "expired_token" => Err(Error::DeviceCodeExpired),
                         "authorization_declined" => Err(Error::DeviceCodeDeclined),
-                        _ => Err(Error::InvalidInput(
-                            parsed.error_description.unwrap_or(parsed.error),
-                        )),
+                        _ => Err(Error::ApiStatus {
+                            status,
+                            url,
+                            message: parsed.error_description.unwrap_or(parsed.error),
+                            body: body.clone(),
+                        }),
                     }
                 } else {
                     Err(Error::ApiStatus {
@@ -199,8 +201,7 @@ impl MojangClient {
     }
 
     /// Builds the interactive Microsoft OAuth2 authorization URL (`GET /consumers/oauth2/v2.0/authorize`)
-    /// with optional RFC 7636 `S256` PKCE challenge (<https://datatracker.ietf.org/doc/html/rfc7636>)
-    /// and CSRF `state`.
+    /// with optional RFC 7636 `S256` PKCE challenge and CSRF `state`.
     pub fn build_ms_authorize_url(
         &self,
         client_id: &str,
@@ -267,8 +268,7 @@ impl MojangClient {
         .await
     }
 
-    /// Authenticates with Xbox Live User Auth (`POST /user/authenticate`)
-    /// per <https://minecraft.wiki/w/Microsoft_authentication>.
+    /// Authenticates with Xbox Live User Auth (`POST /user/authenticate`).
     pub async fn authenticate_xbox_live(&self, ms_access_token: &str) -> Result<XboxLiveToken> {
         let url = self.url(DEFAULT_XBL_AUTH_URL, "/user/authenticate");
         let ticket = format!("d={ms_access_token}");
@@ -366,14 +366,14 @@ impl MojangClient {
             "/authentication/login_with_xbox",
         );
         let identity_token = format!("XBL3.0 x={user_hash};{xsts_token}");
-        self.http
-            .post_direct_json(
-                &url,
-                &MinecraftXboxLoginBody {
-                    identity_token: &identity_token,
-                },
-            )
-            .await
+        let body = MinecraftXboxLoginBody {
+            identity_token: &identity_token,
+        };
+        let resp = self
+            .http
+            .send_direct(&url, |client, target| client.post(target).json(&body))
+            .await?;
+        Ok(resp.json().await?)
     }
 
     /// Executes the full authentication chain from an existing Microsoft OAuth access token:

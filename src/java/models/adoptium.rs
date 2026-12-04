@@ -13,22 +13,6 @@ pub struct AdoptiumAvailableReleases {
     pub tip_version: u32,
 }
 
-/// JVM implementation selector in Adoptium API paths.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum AdoptiumJvmImpl {
-    #[default]
-    HotSpot,
-}
-
-impl AdoptiumJvmImpl {
-    /// Returns the URL path segment.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            AdoptiumJvmImpl::HotSpot => "hotspot",
-        }
-    }
-}
-
 /// Release stability channel in Adoptium APIs.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -39,7 +23,6 @@ pub enum AdoptiumReleaseType {
 }
 
 impl AdoptiumReleaseType {
-    /// Returns the URL path segment.
     pub const fn as_str(self) -> &'static str {
         match self {
             AdoptiumReleaseType::Ga => "ga",
@@ -49,6 +32,7 @@ impl AdoptiumReleaseType {
 }
 
 /// Package image type (`jdk` or `jre`).
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum AdoptiumImageType {
@@ -61,23 +45,9 @@ pub enum AdoptiumImageType {
     TestImage,
 }
 
-impl AdoptiumImageType {
-    /// Returns the query string value.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            AdoptiumImageType::Jdk => "jdk",
-            AdoptiumImageType::Jre => "jre",
-            AdoptiumImageType::DebugImage => "debugimage",
-            AdoptiumImageType::StaticLibs => "staticlibs",
-            AdoptiumImageType::Sources => "sources",
-            AdoptiumImageType::TestImage => "testimage",
-        }
-    }
-}
-
-/// Query filter for Adoptium asset endpoints.
+/// Fluent query builder for Adoptium asset endpoints.
 #[derive(Clone, Debug, Default, Serialize)]
-pub struct AdoptiumAssetFilter {
+pub struct AdoptiumAssetQuery {
     pub os: Option<String>,
     pub architecture: Option<String>,
     pub image_type: Option<AdoptiumImageType>,
@@ -86,8 +56,7 @@ pub struct AdoptiumAssetFilter {
     pub page_size: Option<u32>,
 }
 
-impl AdoptiumAssetFilter {
-    /// Creates an empty filter.
+impl AdoptiumAssetQuery {
     pub fn new() -> Self {
         Self::default()
     }
@@ -104,7 +73,6 @@ impl AdoptiumAssetFilter {
         self
     }
 
-    /// Filters by image type (`Jdk` or `Jre`).
     pub fn image_type(mut self, image_type: AdoptiumImageType) -> Self {
         self.image_type = Some(image_type);
         self
@@ -122,14 +90,13 @@ impl AdoptiumAssetFilter {
         self
     }
 
-    /// Sets the number of items per page.
     pub fn page_size(mut self, page_size: u32) -> Self {
         self.page_size = Some(page_size);
         self
     }
 }
 
-/// Latest asset item returned by `/v3/assets/latest/{feature_version}/{jvm_impl}`.
+/// Latest asset item returned by `/v3/assets/latest/{feature_version}/hotspot`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AdoptiumBinaryAsset {
     pub binary: AdoptiumBinary,

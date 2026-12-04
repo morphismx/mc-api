@@ -2,7 +2,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::util::serialize_option_json;
+
 /// Release channel of a Modrinth version.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum VersionType {
@@ -14,6 +17,7 @@ pub enum VersionType {
 }
 
 /// Moderation status of a Modrinth version.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum VersionStatus {
@@ -34,6 +38,7 @@ pub struct FileHashes {
 }
 
 /// Special file role inside a version.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum FileType {
@@ -72,6 +77,7 @@ pub struct Dependency {
 }
 
 /// Dependency kind in [`Dependency`].
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum DependencyType {
@@ -141,11 +147,9 @@ impl HashAlgorithm {
     }
 }
 
-use crate::util::serialize_option_json;
-
-/// Query filter for `GET /v2/project/{id|slug}/version`.
+/// Fluent query builder for `GET /v2/project/{id|slug}/version`.
 #[derive(Clone, Debug, Default, Serialize)]
-pub struct VersionListFilter {
+pub struct VersionListQuery {
     #[serde(serialize_with = "serialize_option_json")]
     pub loaders: Option<Vec<String>>,
     #[serde(serialize_with = "serialize_option_json")]
@@ -153,25 +157,26 @@ pub struct VersionListFilter {
     pub featured: Option<bool>,
 }
 
-impl VersionListFilter {
-    /// Creates an empty version filter.
+impl VersionListQuery {
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Filters by loader IDs (e.g. `["fabric"]`).
-    pub fn loaders(mut self, loaders: Vec<String>) -> Self {
-        self.loaders = Some(loaders);
+    pub fn loaders(mut self, loaders: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.loaders = Some(loaders.into_iter().map(Into::into).collect());
         self
     }
 
     /// Filters by Minecraft game versions (e.g. `["1.20.1"]`).
-    pub fn game_versions(mut self, game_versions: Vec<String>) -> Self {
-        self.game_versions = Some(game_versions);
+    pub fn game_versions(
+        mut self,
+        game_versions: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.game_versions = Some(game_versions.into_iter().map(Into::into).collect());
         self
     }
 
-    /// Filters by featured flag.
     pub fn featured(mut self, featured: bool) -> Self {
         self.featured = Some(featured);
         self
@@ -180,14 +185,14 @@ impl VersionListFilter {
 
 /// Request body for `POST /v2/version_file/{hash}/update`.
 #[derive(Clone, Debug, Serialize)]
-pub struct LatestVersionBody {
+pub struct LatestVersionRequest {
     pub loaders: Vec<String>,
     pub game_versions: Vec<String>,
 }
 
 /// Request body for `POST /v2/version_files/update`.
 #[derive(Clone, Debug, Serialize)]
-pub struct LatestVersionsBody {
+pub struct LatestVersionsRequest {
     pub hashes: Vec<String>,
     pub algorithm: HashAlgorithm,
     pub loaders: Vec<String>,
@@ -195,8 +200,10 @@ pub struct LatestVersionsBody {
 }
 
 /// JSON metadata part (`data`) for `POST /v2/version`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Serialize)]
-pub struct CreateVersionData {
+pub struct CreateVersionRequest {
     pub name: String,
     pub version_number: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -217,6 +224,8 @@ pub struct CreateVersionData {
 }
 
 /// Patch payload for `PATCH /v2/version/{id}`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ModifyVersionRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -244,6 +253,8 @@ pub struct ModifyVersionRequest {
 }
 
 /// Request payload for `POST /v2/version/{id}/schedule`.
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Serialize)]
 pub struct ScheduleVersionRequest {
     pub time: DateTime<Utc>,
