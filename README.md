@@ -12,7 +12,7 @@ A unified, clean-room async Rust client for the Minecraft HTTP API ecosystem —
 
 - **Modular & Feature-Gated**: Enable only the platform modules and TLS backend you need via Cargo features.
 - **Shared `HttpClient` (`Arc`-backed)**: Configure connection pooling, `User-Agent`, timeouts, mirror routing, and retry policies once through `McApi` (or `HttpClient`) and clone zero-cost across every client.
-- **Unified Error Handling**: One `#[non_exhaustive]` `mcapi::Error` and `mcapi::Result<T>` across all modules, with helpers such as `status_code()`, `is_not_found()`, and `is_rate_limited()`.
+- **Unified Error Handling**: One `#[non_exhaustive]` `mcapi::Error` and `mcapi::Result<T>` across all modules, with helpers such as `status_code()`, `api_status_error()`, `is_not_found()`, and `is_rate_limited()`. Public dependency crates (`reqwest`, `url`, `chrono`, `uuid`, `rsa`, `serde_json`) are re-exported under `mcapi::reexports` so callers never hit version-mismatch errors.
 - **Mirror Routing & Strict Credential Isolation**: Built-in `Mirror::Bmclapi`, `Mirror::Mcim`, `Mirror::China`, `Mirror::Combined`, and `Mirror::Custom` prefix rewriting with multi-candidate fallback to official origins. Authenticated and mutating calls (`client.authed(token)`) always bypass mirrors so tokens and API keys never leak to third-party hosts.
 - **Resilient & Forward-Compatible**: Parses `Retry-After` and `X-Ratelimit-*` headers, supports opt-in 429/5xx/transport backoff retries with jitter, blocks HTTPS-to-HTTP redirect downgrades, uses forward-compatible `Unknown` enum variants, and redacts all credentials as `[REDACTED]` in `Debug` output.
 
@@ -96,7 +96,7 @@ use mcapi::mojang::MojangClient;
 
 async fn check_name_change(ms_access_token: &str) -> mcapi::Result<()> {
     let mojang = MojangClient::new()?;
-    let session = mojang.login_full_from_ms_token(ms_access_token, true).await?;
+    let session = mojang.login_full_from_ms_token(ms_access_token).await?;
 
     // Sent directly to official Minecraft Services (bypasses any configured mirror)
     let authed = mojang.authed(&session.minecraft.access_token);

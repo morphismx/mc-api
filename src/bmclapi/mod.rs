@@ -5,6 +5,7 @@
 //! applies [`crate::Mirror`] rewriting when configured, [`BmclapiClient`] targets
 //! BMCLAPI's proprietary index endpoints directly.
 
+/// Data models for BMCLAPI loader and OptiFine index responses.
 pub mod models;
 
 pub use models::{ForgeEntry, ForgeFile, LiteLoaderEntry, NeoForgeEntry, OptiFineEntry};
@@ -15,6 +16,7 @@ use crate::error::Result;
 use crate::http::HttpClient;
 use crate::util::{encode_path_segment, trim_trailing_slash};
 
+/// Default BMCLAPI base URL.
 pub const DEFAULT_BASE_URL: &str = "https://bmclapi2.bangbang93.com";
 
 /// Async client for BMCLAPI's proprietary Forge, NeoForge, LiteLoader, and OptiFine endpoints.
@@ -25,10 +27,13 @@ pub struct BmclapiClient {
 }
 
 impl BmclapiClient {
+    /// Creates a new [`BmclapiClient`] with default [`HttpClient`] settings.
     pub fn new() -> Result<Self> {
         Ok(Self::from_http(HttpClient::new()?))
     }
 
+    /// Creates a new [`BmclapiClient`] sharing an existing [`HttpClient`].
+    #[must_use]
     pub fn from_http(http: HttpClient) -> Self {
         Self {
             http,
@@ -37,15 +42,20 @@ impl BmclapiClient {
     }
 
     /// Overrides the BMCLAPI base URL (for mock servers or custom BMCLAPI-compatible gateways).
+    #[must_use]
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = trim_trailing_slash(base_url);
         self
     }
 
+    /// Returns the configured BMCLAPI base URL.
+    #[must_use]
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
 
+    /// Returns a reference to the underlying shared [`HttpClient`].
+    #[must_use]
     pub fn http(&self) -> &HttpClient {
         &self.http
     }

@@ -1,53 +1,19 @@
-use serde::Serialize;
-
 use super::CurseForgeClient;
 use super::models::{
-    Category, Game, GameVersionType, GameVersionsByType, GameVersionsByTypeV2, PaginatedData,
+    CategoriesQuery, Category, Game, GameVersionType, GameVersionsByType, GameVersionsByTypeV2,
+    GamesQuery, PaginatedData,
 };
 use crate::error::Result;
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GamesQuery {
-    index: Option<u32>,
-    page_size: Option<u32>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CategoriesQuery {
-    game_id: u32,
-    class_id: Option<u32>,
-    classes_only: Option<bool>,
-}
-
 impl CurseForgeClient {
     /// Lists games known to CurseForge via `GET /v1/games`.
-    pub async fn games(
-        &self,
-        index: Option<u32>,
-        page_size: Option<u32>,
-    ) -> Result<PaginatedData<Game>> {
-        self.get_paginated("/v1/games", &GamesQuery { index, page_size })
-            .await
+    pub async fn games(&self, query: &GamesQuery) -> Result<PaginatedData<Game>> {
+        self.get_paginated("/v1/games", query).await
     }
 
     /// Lists categories for a game (and optional class or classes-only filter) via `GET /v1/categories`.
-    pub async fn categories(
-        &self,
-        game_id: u32,
-        class_id: Option<u32>,
-        classes_only: Option<bool>,
-    ) -> Result<Vec<Category>> {
-        self.get_data_query(
-            "/v1/categories",
-            &CategoriesQuery {
-                game_id,
-                class_id,
-                classes_only,
-            },
-        )
-        .await
+    pub async fn categories(&self, query: &CategoriesQuery) -> Result<Vec<Category>> {
+        self.get_data_query("/v1/categories", query).await
     }
 
     /// Fetches a single game via `GET /v1/games/{gameId}`.

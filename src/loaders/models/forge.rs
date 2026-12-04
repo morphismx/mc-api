@@ -7,7 +7,7 @@ use crate::error::Result;
 
 /// Forge `promotions_slim.json` payload mapping `"<mc>-recommended"` / `"<mc>-latest"`
 /// to Forge build numbers.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct ForgePromotions {
     #[serde(default)]
     pub homepage: Option<String>,
@@ -17,6 +17,7 @@ pub struct ForgePromotions {
 
 impl ForgePromotions {
     /// Returns the recommended Forge version for `mc_version`, if present.
+    #[must_use]
     pub fn recommended_for(&self, mc_version: &str) -> Option<&str> {
         self.promos
             .get(&format!("{mc_version}-recommended"))
@@ -24,6 +25,7 @@ impl ForgePromotions {
     }
 
     /// Returns the latest Forge version for `mc_version`, if present.
+    #[must_use]
     pub fn latest_for(&self, mc_version: &str) -> Option<&str> {
         self.promos
             .get(&format!("{mc_version}-latest"))
@@ -32,6 +34,7 @@ impl ForgePromotions {
 
     /// Returns the recommended Forge version for `mc_version`, falling back to the latest
     /// version if no recommended build is listed.
+    #[must_use]
     pub fn recommended_or_latest(&self, mc_version: &str) -> Option<&str> {
         self.recommended_for(mc_version)
             .or_else(|| self.latest_for(mc_version))
@@ -49,6 +52,7 @@ pub struct ForgeArtifactVersion {
 
 impl ForgeArtifactVersion {
     /// Parses a Forge Maven version string such as `"1.20.1-47.2.0"` or `"1.7.10-10.13.4.1614-1.7.10"`.
+    #[must_use]
     pub fn parse(raw: &str) -> Option<Self> {
         let mut parts = raw.splitn(3, '-');
         let mc_version = parts.next()?.to_string();

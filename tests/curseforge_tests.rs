@@ -4,8 +4,9 @@ use std::io::{Cursor, Seek, SeekFrom};
 
 use common::{MockResponse, MockServer};
 use mcapi::curseforge::models::{
-    FileStatus, GameVersionStatus, GameVersionTypeStatus, ModFilesQuery, ModLoaderType,
-    ModSearchQuery, ModsSearchSortField, SortOrder,
+    CategoriesQuery, FileStatus, GameVersionStatus, GameVersionTypeStatus, GamesQuery,
+    ModDescriptionQuery, ModFilesQuery, ModLoaderType, ModLoadersQuery, ModSearchQuery,
+    ModsSearchSortField, SortOrder,
 };
 use mcapi::curseforge::{CurseForgeClient, fingerprint, fingerprint_file, fingerprint_reader};
 use mcapi::{Error, HttpClient, Mirror, ResiliencePolicy, RewriteRule};
@@ -258,8 +259,41 @@ async fn curseforge_client_endpoints_and_api_key_header() {
     let fp = cf.match_fingerprints(&[123456]).await.unwrap();
     assert_eq!(fp.exact_matches.len(), 1);
 
-    let cats = cf.categories(432, None, None).await.unwrap();
+    let cats = cf.categories(&CategoriesQuery::minecraft()).await.unwrap();
     assert_eq!(cats[0].slug, "mc-mods");
+
+    mock.on_get_prefix("/v1/mods/238222/description", |req| {
+        assert!(req.path.contains("raw=true"));
+        MockResponse::json(200, &json!({ "data": "<p>JEI</p>" }))
+    });
+    let desc = cf
+        .mod_description(238222, &ModDescriptionQuery::new().raw(true))
+        .await
+        .unwrap();
+    assert_eq!(desc, "<p>JEI</p>");
+
+    mock.on_get_prefix("/v1/games", |req| {
+        assert!(req.path.contains("pageSize=10"));
+        MockResponse::json(
+            200,
+            &json!({
+                "data": [],
+                "pagination": { "index": 0, "pageSize": 10, "resultCount": 0, "totalCount": 0 }
+            }),
+        )
+    });
+    let games = cf.games(&GamesQuery::new().page_size(10)).await.unwrap();
+    assert!(games.data.is_empty());
+
+    mock.on_get_prefix("/v1/minecraft/modloader", |req| {
+        assert!(req.path.contains("includeAll=true"));
+        MockResponse::json(200, &json!({ "data": [] }))
+    });
+    let loaders = cf
+        .minecraft_modloaders(&ModLoadersQuery::new().include_all(true))
+        .await
+        .unwrap();
+    assert!(loaders.is_empty());
 
     let versions = cf.minecraft_versions(None).await.unwrap();
     assert_eq!(versions[0].version_string, "1.20.1");
@@ -496,7 +530,7 @@ async fn curseforge_fingerprint_io_error_and_keyless_mirror_skips_official_fallb
     let err = keyless.mod_info(238222).await.unwrap_err();
     assert!(matches!(
         err,
-        Error::ApiStatus { status: 502, ref url, .. } if url.starts_with(&mirror_srv.base_url())
+        Error::ApiStatus(ref e) if e.status == 502 && e.url.starts_with(&mirror_srv.base_url())
     ));
     assert_eq!(mirror_srv.recorded_requests().len(), 1);
 }

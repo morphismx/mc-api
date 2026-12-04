@@ -178,12 +178,12 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
     assert_eq!(project.id, "AANobbMI");
 
     let updates = client
-        .latest_versions_from_hashes(&LatestVersionsRequest {
-            hashes: vec![sha1.to_string()],
-            algorithm: HashAlgorithm::Sha1,
-            loaders: vec!["fabric".to_string()],
-            game_versions: vec!["1.20.1".to_string()],
-        })
+        .latest_versions_from_hashes(&LatestVersionsRequest::new(
+            [sha1],
+            HashAlgorithm::Sha1,
+            ["fabric"],
+            ["1.20.1"],
+        ))
         .await
         .unwrap();
     assert_eq!(updates[sha1].id, "ver00001");
@@ -246,24 +246,10 @@ async fn modrinth_authed_creator_multipart_and_mime_validation() {
 
     let created = authed
         .create_project(
-            &CreateProjectRequest {
-                slug: "my-mod".to_string(),
-                title: "My Mod".to_string(),
-                description: "Desc".to_string(),
-                categories: vec!["utility".to_string()],
-                client_side: SideSupport::Required,
-                server_side: SideSupport::Optional,
-                body: "Body".to_string(),
-                project_type: ProjectType::Mod,
-                license_id: "MIT".to_string(),
-                license_url: None,
-                issues_url: None,
-                source_url: None,
-                wiki_url: None,
-                discord_url: None,
-                is_draft: false,
-                initial_versions: None,
-            },
+            &CreateProjectRequest::new("my-mod", "My Mod", "Desc", "Body", ProjectType::Mod, "MIT")
+                .categories(["utility"])
+                .client_side(SideSupport::Required)
+                .server_side(SideSupport::Optional),
             Some(UploadFile::new("icon.png", "image/png", vec![1, 2, 3, 4])),
         )
         .await
@@ -272,21 +258,12 @@ async fn modrinth_authed_creator_multipart_and_mime_validation() {
 
     let created_ver = authed
         .create_version(
-            &CreateVersionRequest {
-                name: "1.0.0".to_string(),
-                version_number: "1.0.0".to_string(),
-                changelog: None,
-                dependencies: Vec::new(),
-                game_versions: vec!["1.20.1".to_string()],
-                version_type: VersionType::Release,
-                loaders: vec!["fabric".to_string()],
-                featured: true,
-                status: None,
-                requested_status: None,
-                project_id: "NEWPROJ1".to_string(),
-                file_parts: vec!["file0".to_string()],
-                primary_file: Some("file0".to_string()),
-            },
+            &CreateVersionRequest::new("NEWPROJ1", "1.0.0", "1.0.0")
+                .game_versions(["1.20.1"])
+                .loaders(["fabric"])
+                .featured(true)
+                .file_parts(["file0"])
+                .primary_file("file0"),
             vec![(
                 "file0".to_string(),
                 UploadFile::new(
@@ -303,21 +280,12 @@ async fn modrinth_authed_creator_multipart_and_mime_validation() {
     // Invalid mime type must fail explicitly instead of uploading 0 bytes
     let mime_err = authed
         .create_version(
-            &CreateVersionRequest {
-                name: "1.0.0".to_string(),
-                version_number: "1.0.0".to_string(),
-                changelog: None,
-                dependencies: Vec::new(),
-                game_versions: vec!["1.20.1".to_string()],
-                version_type: VersionType::Release,
-                loaders: vec!["fabric".to_string()],
-                featured: true,
-                status: None,
-                requested_status: None,
-                project_id: "NEWPROJ1".to_string(),
-                file_parts: vec!["file0".to_string()],
-                primary_file: Some("file0".to_string()),
-            },
+            &CreateVersionRequest::new("NEWPROJ1", "1.0.0", "1.0.0")
+                .game_versions(["1.20.1"])
+                .loaders(["fabric"])
+                .featured(true)
+                .file_parts(["file0"])
+                .primary_file("file0"),
             vec![(
                 "file0".to_string(),
                 UploadFile::new("mod.jar", "not a valid\nmime", vec![1, 2, 3]),
@@ -435,7 +403,8 @@ async fn batch_project_lookup() {
     });
     let client =
         ModrinthClient::from_http(HttpClient::new().unwrap()).with_base_url(mock.base_url());
-    let projects = client.projects(&["AANobbMI", "P7dR8mSH"]).await.unwrap();
+    let owned_ids = vec!["AANobbMI".to_string(), "P7dR8mSH".to_string()];
+    let projects = client.projects(&owned_ids).await.unwrap();
     assert_eq!(projects.len(), 2);
 }
 
@@ -554,7 +523,7 @@ async fn modrinth_typed_moderator_message_payouts_and_non_idempotent_withdraw() 
     {
         mock.enqueue(MockResponse::text(502, "bad gateway"));
         let err = authed.withdraw_payout("user0001", 10.0).await.unwrap_err();
-        assert!(matches!(err, Error::ApiStatus { status: 502, .. }));
+        assert!(matches!(err, Error::ApiStatus(ref e) if e.status == 502));
         // 1 GET (/payouts) + 1 POST (/payouts) — must NOT replay withdraw_payout on 502
         assert_eq!(mock.recorded_requests().len(), 2);
 

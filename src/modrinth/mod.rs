@@ -5,6 +5,7 @@
 //! Reference spec: <https://docs.modrinth.com/api/>.
 
 mod misc;
+/// Data models for Modrinth search, projects, versions, tags, teams, users, and write requests.
 pub mod models;
 mod projects;
 mod tags;
@@ -27,9 +28,11 @@ use crate::error::{Error, Result};
 use crate::http::HttpClient;
 use crate::util::{define_authed, encode_path_segment, trim_trailing_slash};
 
+/// Default Modrinth Labrinth API base URL.
 pub const DEFAULT_BASE_URL: &str = "https://api.modrinth.com";
 
 /// Validates a Modrinth ID or slug (`^[\w!@$()`.+,"\-']{3,64}$`).
+#[must_use]
 pub fn is_valid_id_or_slug(value: &str) -> bool {
     let len = value.len();
     if !(3..=64).contains(&len) {
@@ -45,11 +48,13 @@ pub fn is_valid_id_or_slug(value: &str) -> bool {
 }
 
 /// Validates a 40-character hexadecimal SHA-1 hash string.
+#[must_use]
 pub fn is_valid_sha1(hash: &str) -> bool {
     hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Validates a 128-character hexadecimal SHA-512 hash string.
+#[must_use]
 pub fn is_valid_sha512(hash: &str) -> bool {
     hash.len() == 128 && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -94,6 +99,8 @@ impl ModrinthClient {
         ))
     }
 
+    /// Creates a new [`ModrinthClient`] sharing an existing [`HttpClient`].
+    #[must_use]
     pub fn from_http(http: HttpClient) -> Self {
         Self {
             base_url: DEFAULT_BASE_URL.to_string(),
@@ -102,20 +109,26 @@ impl ModrinthClient {
     }
 
     /// Overrides the base URL (e.g., staging `https://staging-api.modrinth.com` or mock server).
+    #[must_use]
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = trim_trailing_slash(base_url);
         self
     }
 
     /// Returns an authenticated view bound to a Modrinth Personal Access Token or OAuth token.
+    #[must_use]
     pub fn authed<'a>(&'a self, token: &'a str) -> Authed<'a> {
         Authed::new(self, token)
     }
 
+    /// Returns the configured Modrinth API base URL.
+    #[must_use]
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
 
+    /// Returns a reference to the underlying shared [`HttpClient`].
+    #[must_use]
     pub fn http(&self) -> &HttpClient {
         &self.http
     }
@@ -150,12 +163,13 @@ impl ModrinthClient {
     pub(crate) async fn get_by_ids<T: DeserializeOwned>(
         &self,
         path: &str,
-        ids: &[&str],
+        ids: &[impl AsRef<str>],
     ) -> Result<Vec<T>> {
-        for id in ids {
+        let id_refs: Vec<&str> = ids.iter().map(AsRef::as_ref).collect();
+        for id in &id_refs {
             check_id_or_slug(id)?;
         }
-        let ids_json = serde_json::to_string(ids)?;
+        let ids_json = serde_json::to_string(&id_refs)?;
         self.get_json_query(path, &[("ids", ids_json)]).await
     }
 }

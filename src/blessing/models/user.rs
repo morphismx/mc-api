@@ -54,7 +54,7 @@ impl<'de> Deserialize<'de> for UserPermission {
 }
 
 /// Token response returned inside `POST /api/auth/login`.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Eq, PartialEq, Deserialize, Serialize)]
 pub struct LoginResponse {
     pub token: String,
 }
@@ -65,7 +65,7 @@ crate::util::impl_redacted_debug!(LoginResponse {
 });
 
 /// User account details returned by `GET /api/user`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct User {
     pub uid: u64,
     pub email: String,
@@ -83,7 +83,7 @@ pub struct User {
 }
 
 /// Daily sign-in reward response returned by `POST /api/user/sign`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct SignInResult {
     pub score: i64,
     #[serde(default)]
@@ -91,7 +91,7 @@ pub struct SignInResult {
 }
 
 /// Player character entry belonging to a Blessing Skin account (`/api/players`).
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct Player {
     pub pid: u64,
     pub uid: u64,

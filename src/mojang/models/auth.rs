@@ -7,7 +7,7 @@ use crate::error::{Error, Result};
 use crate::util::impl_redacted_debug;
 
 /// Response returned by `POST /consumers/oauth2/v2.0/devicecode` (RFC 8628 §3.2).
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Eq, PartialEq, Deserialize, Serialize)]
 pub struct DeviceCodeResponse {
     pub user_code: String,
     pub device_code: String,
@@ -24,7 +24,7 @@ impl_redacted_debug!(DeviceCodeResponse {
 });
 
 /// Microsoft OAuth2 token response returned by `/consumers/oauth2/v2.0/token`.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Eq, PartialEq, Deserialize, Serialize)]
 pub struct MsOAuthTokenResponse {
     pub token_type: String,
     pub scope: String,
@@ -43,7 +43,7 @@ impl_redacted_debug!(MsOAuthTokenResponse {
 });
 
 /// Single-poll outcome for Microsoft OAuth2 device code flow.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DeviceCodePollStatus {
     /// User has not yet completed verification (`authorization_pending`).
     Pending,
@@ -54,7 +54,7 @@ pub enum DeviceCodePollStatus {
 }
 
 /// Xbox Live User Authentication token (`user.auth.xboxlive.com`).
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct XboxLiveToken {
     pub token: String,
     pub user_hash: String,
@@ -68,7 +68,7 @@ impl_redacted_debug!(XboxLiveToken {
 });
 
 /// XSTS authorization token (`xsts.auth.xboxlive.com`) targeting `rp://api.minecraftservices.com/`.
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct XstsToken {
     pub token: String,
     pub user_hash: String,
@@ -82,7 +82,7 @@ impl_redacted_debug!(XstsToken {
 });
 
 /// Response returned by `POST /authentication/login_with_xbox`.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Eq, PartialEq, Deserialize, Serialize)]
 pub struct MinecraftAuthResponse {
     pub username: String,
     #[serde(default)]
@@ -97,8 +97,12 @@ impl_redacted_debug!(MinecraftAuthResponse {
     redacted: access_token,
 });
 
-/// Complete session bundle returned by [`super::super::MojangClient::login_full_from_ms_token`].
-#[derive(Clone, Debug)]
+/// Complete session bundle returned by [`crate::mojang::MojangClient::login_full_from_ms_token`]
+/// and [`crate::mojang::MojangClient::login_full_from_ms_token_unchecked`].
+///
+/// `entitlements` is `None` when ownership checking is skipped (`_unchecked`), and `profile` is
+/// `None` if the account has not yet created a Minecraft: Java Edition profile (`404`).
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MinecraftLoginSession {
     pub xbox_live: XboxLiveToken,
     pub xsts: XstsToken,
@@ -122,6 +126,7 @@ impl_redacted_debug!(PkcePair {
 impl PkcePair {
     /// Generates a fresh 43-character URL-safe verifier from 256 random bits and its
     /// `BASE64URL-ENCODE(SHA256(code_verifier))` `S256` challenge.
+    #[must_use]
     pub fn generate() -> Self {
         let mut entropy = [0_u8; 32];
         getrandom::fill(&mut entropy).expect("OS CSPRNG unavailable for PKCE verifier");

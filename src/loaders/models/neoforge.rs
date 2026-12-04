@@ -10,6 +10,7 @@ pub struct NeoForgeVersion {
 
 impl NeoForgeVersion {
     /// Wraps a raw NeoForge version string (such as `"21.1.72"` or `"20.4.237"`).
+    #[must_use]
     pub fn new(raw: impl Into<String>) -> Self {
         Self { raw: raw.into() }
     }
@@ -20,6 +21,7 @@ impl NeoForgeVersion {
     /// - `"1.20.1"` -> `"1.20.1-*"` or `"47.1.*"` (legacy artifact)
     /// - `"1.<minor>[.<patch>]"` -> `"<minor>.<patch|0>.*"` (e.g. `"1.21"` -> `"21.0.*"`, `"1.21.1"` -> `"21.1.*"`)
     /// - `"<year>.<drop>[.<hotfix>]"` (Minecraft 26.1+ year-based versions) -> `"<year>.<drop>.<hotfix|0>.*"`
+    #[must_use]
     pub fn matches_mc_version(&self, mc_version: &str) -> bool {
         if mc_version == "1.20.1" {
             return self.raw.starts_with("1.20.1-") || self.raw.starts_with("47.1.");
@@ -77,6 +79,7 @@ impl NeoForgeVersion {
 
     /// Returns `true` if this NeoForge version carries a `-beta` pre-release qualifier
     /// (e.g. `"21.1.0-beta"` or `"26.1.0.0-beta.1"`).
+    #[must_use]
     pub fn is_beta(&self) -> bool {
         self.normalized_version()
             .split_once('-')
@@ -89,18 +92,21 @@ impl NeoForgeVersion {
     /// Returns `true` if this NeoForge version has no pre-release qualifier
     /// (such as `-beta`, `-alpha`, or `-rc`). Legacy `"1.20.1-47.1.*"` versions without
     /// a trailing qualifier are treated as stable.
+    #[must_use]
     pub fn is_stable(&self) -> bool {
         !self.normalized_version().contains('-')
     }
 
     /// Picks the latest stable version from an ascending version list (such as the one
     /// returned by [`crate::loaders::LoadersClient::neoforge_versions_for_mc`]).
+    #[must_use]
     pub fn latest_stable(versions: &[Self]) -> Option<&Self> {
         versions.iter().rev().find(|v| v.is_stable())
     }
 
     /// Picks the latest stable version from an ascending version list, falling back to
     /// the latest pre-release/beta version if no stable release exists yet.
+    #[must_use]
     pub fn latest_or_prerelease(versions: &[Self]) -> Option<&Self> {
         Self::latest_stable(versions).or_else(|| versions.last())
     }

@@ -4,6 +4,7 @@
 
 mod closet;
 mod csl;
+/// Data models for Blessing Skin REST API and CustomSkinLoader responses.
 pub mod models;
 mod players;
 mod public;
@@ -39,7 +40,7 @@ pub struct BlessingClient {
 
 impl BlessingClient {
     /// Creates a new [`BlessingClient`] pointing at `site_url` (e.g. `"https://littleskin.cn"`).
-    pub fn new(site_url: impl Into<String>) -> Result<Self> {
+    pub fn new(site_url: impl AsRef<str>) -> Result<Self> {
         Self::from_http(HttpClient::new()?, site_url)
     }
 
@@ -47,8 +48,8 @@ impl BlessingClient {
     ///
     /// Returns [`Error::Url`] or [`Error::InvalidInput`] if `site_url` is not a valid
     /// `http://` or `https://` URL.
-    pub fn from_http(http: HttpClient, site_url: impl Into<String>) -> Result<Self> {
-        let mut parsed = crate::util::validate_http_url(&site_url.into())?;
+    pub fn from_http(http: HttpClient, site_url: impl AsRef<str>) -> Result<Self> {
+        let mut parsed = crate::util::validate_http_url(site_url.as_ref())?;
         parsed.set_query(None);
         parsed.set_fragment(None);
         Ok(Self {
@@ -58,14 +59,19 @@ impl BlessingClient {
     }
 
     /// Returns an authenticated view bound to a Blessing Skin JWT / API Bearer token.
+    #[must_use]
     pub fn authed<'a>(&'a self, token: &'a str) -> Authed<'a> {
         Authed::new(self, token)
     }
 
+    /// Returns the normalized Blessing Skin site URL.
+    #[must_use]
     pub fn site_url(&self) -> &str {
         &self.site_url
     }
 
+    /// Returns a reference to the underlying shared [`HttpClient`].
+    #[must_use]
     pub fn http(&self) -> &HttpClient {
         &self.http
     }

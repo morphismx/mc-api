@@ -1,10 +1,12 @@
+//! Data models for BMCLAPI proprietary Forge, NeoForge, LiteLoader, and OptiFine endpoints.
+
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::error::Result;
 
 /// Forge build entry returned by BMCLAPI `/forge/minecraft/{mcversion}`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct ForgeEntry {
     #[serde(rename = "_id", default)]
     pub id: Option<String>,
@@ -21,7 +23,7 @@ pub struct ForgeEntry {
 }
 
 /// Individual downloadable artifact entry inside [`ForgeEntry`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct ForgeFile {
     pub format: String,
     pub category: String,
@@ -30,7 +32,7 @@ pub struct ForgeFile {
 }
 
 /// NeoForge build entry returned by BMCLAPI `/neoforge/list/{mcversion}`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NeoForgeEntry {
     #[serde(rename = "_id", default)]
@@ -44,7 +46,7 @@ pub struct NeoForgeEntry {
 }
 
 /// LiteLoader build entry returned by BMCLAPI `/liteloader/list`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct LiteLoaderEntry {
     pub version: String,
     #[serde(rename = "mcversion")]
@@ -56,7 +58,7 @@ pub struct LiteLoaderEntry {
 }
 
 /// OptiFine version entry returned by BMCLAPI `/optifine/{mcversion}` and `/optifine/versionlist`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct OptiFineEntry {
     #[serde(rename = "_id", default)]
     pub id: Option<String>,

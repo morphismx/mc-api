@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 /// Complete `/v3/versions` response from Quilt Meta.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct QuiltAllVersions {
     #[serde(default)]
     pub game: Vec<QuiltGameVersion>,
@@ -47,7 +47,7 @@ pub struct QuiltInstallerVersion {
 
 /// Combined loader + hashed + launcher metadata returned by
 /// `/v3/versions/loader/{game_version}`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct QuiltLoaderEntry {
     pub loader: QuiltLoaderVersion,

@@ -1,3 +1,5 @@
+//! Streaming Murmur2 file fingerprint calculation compatible with CurseForge mod matching.
+
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -112,8 +114,15 @@ fn hash_reader<R: Read>(reader: &mut R, filtered_len: u32, buf: &mut [u8]) -> Re
 ///
 /// Per CurseForge specification, ASCII whitespace bytes (`\t` = 9, `\n` = 10,
 /// `\r` = 13, `' '` = 32) are stripped before hashing with seed `1`.
+///
+/// # Panics
+///
+/// Panics if the filtered byte count exceeds `u32::MAX` (4 GiB).
+#[must_use]
 pub fn fingerprint(bytes: &[u8]) -> u32 {
-    let filtered_len = bytes.iter().filter(|&&b| !is_cf_whitespace(b)).count() as u32;
+    let filtered_len = bytes.iter().filter(|&&b| !is_cf_whitespace(b)).count();
+    let filtered_len =
+        u32::try_from(filtered_len).expect("CurseForge fingerprint input exceeds 4 GiB limit");
     let mut hasher = Murmur2Hasher::new(filtered_len);
     hasher.update(bytes);
     hasher.finish_inner()
@@ -121,6 +130,11 @@ pub fn fingerprint(bytes: &[u8]) -> u32 {
 
 /// Computes the CurseForge Murmur2 file fingerprint from a [`Read`] + [`Seek`] source
 /// using constant 64 KiB memory (two sequential passes from the current stream position).
+///
+/// # Errors
+///
+/// Returns [`Error::Io`] on stream read/seek failures, or [`Error::InvalidInput`] if the
+/// filtered non-whitespace byte count exceeds `u32::MAX` (4 GiB).
 pub fn fingerprint_reader<R: Read + Seek>(mut reader: R) -> Result<u32> {
     let start = reader.stream_position()?;
     let mut buf = vec![0_u8; STREAM_BUF_SIZE];
@@ -144,6 +158,11 @@ pub fn fingerprint_reader<R: Read + Seek>(mut reader: R) -> Result<u32> {
 
 /// Computes the CurseForge Murmur2 file fingerprint for a file on disk using constant
 /// 64 KiB memory.
+///
+/// # Errors
+///
+/// Returns [`Error::Io`] if opening or reading `path` fails, or [`Error::InvalidInput`] if
+/// the filtered non-whitespace byte count exceeds `u32::MAX` (4 GiB).
 pub fn fingerprint_file(path: impl AsRef<Path>) -> Result<u32> {
     fingerprint_reader(File::open(path)?)
 }

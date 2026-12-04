@@ -45,6 +45,7 @@ pub enum SkinModel {
 
 impl SkinModel {
     /// Returns the form field value expected by Yggdrasil texture upload endpoints.
+    #[must_use]
     pub const fn as_form_value(self) -> &'static str {
         match self {
             SkinModel::Classic => "",

@@ -29,7 +29,10 @@ impl ModrinthClient {
     }
 
     /// Batch-fetches members across multiple teams via `GET /v2/teams?ids=[...]`.
-    pub async fn teams_members(&self, team_ids: &[&str]) -> Result<Vec<Vec<TeamMember>>> {
+    pub async fn teams_members(
+        &self,
+        team_ids: &[impl AsRef<str>],
+    ) -> Result<Vec<Vec<TeamMember>>> {
         self.get_by_ids("/teams", team_ids).await
     }
 }

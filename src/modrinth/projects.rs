@@ -25,7 +25,7 @@ impl ModrinthClient {
     }
 
     /// Batch-fetches projects via `GET /v2/projects?ids=[...]`.
-    pub async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>> {
+    pub async fn projects(&self, ids: &[impl AsRef<str>]) -> Result<Vec<Project>> {
         self.get_by_ids("/projects", ids).await
     }
 
@@ -79,13 +79,14 @@ impl<'a> Authed<'a> {
     /// Bulk-edits multiple projects via `PATCH /v2/projects`.
     pub async fn bulk_edit_projects(
         &self,
-        ids: &[&str],
+        ids: &[impl AsRef<str>],
         req: &BulkEditProjectsRequest,
     ) -> Result<()> {
-        for id in ids {
+        let id_refs: Vec<&str> = ids.iter().map(AsRef::as_ref).collect();
+        for id in &id_refs {
             check_id_or_slug(id)?;
         }
-        let ids_json = serde_json::to_string(ids)?;
+        let ids_json = serde_json::to_string(&id_refs)?;
         self.patch_authed_query("/projects", &[("ids", ids_json)], req)
             .await
     }

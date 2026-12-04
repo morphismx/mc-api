@@ -1,9 +1,18 @@
+//! Modrinth Labrinth v2 API data models and query/request builders.
+
+/// Instance statistics and Forge update-checker models.
 pub mod misc;
+/// Project, gallery, license, and project mutation request models.
 pub mod project;
+/// Search facet builder, query, and hit result models.
 pub mod search;
+/// Category, loader, game version, license, and donation tag models.
 pub mod tag;
+/// Project team member and member mutation request models.
 pub mod team;
+/// User account, payout history, and user mutation request models.
 pub mod user;
+/// Version, file hash, dependency, and version mutation request models.
 pub mod version;
 
 pub use misc::{ForgePromos, ForgeUpdates, Statistics};

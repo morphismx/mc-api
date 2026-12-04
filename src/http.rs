@@ -1,3 +1,5 @@
+//! Shared HTTP client, resilience/retry policies, and mirror-aware request helpers.
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -75,35 +77,49 @@ impl Default for ResiliencePolicy {
 }
 
 impl ResiliencePolicy {
+    /// Creates a new [`ResiliencePolicy`] with default settings (retries and fallback disabled).
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Enables or disables automatic sleep-and-retry on HTTP `429` responses.
+    #[must_use]
     pub const fn auto_retry_rate_limit(mut self, enabled: bool) -> Self {
         self.auto_retry_rate_limit = enabled;
         self
     }
 
+    /// Sets the maximum number of retry attempts on rate limits or transient 5xx/transport errors.
+    #[must_use]
     pub const fn max_retries(mut self, max_retries: u32) -> Self {
         self.max_retries = max_retries;
         self
     }
 
+    /// Enables or disables automatic retries on HTTP `5xx` responses for idempotent requests.
+    #[must_use]
     pub const fn retry_5xx(mut self, enabled: bool) -> Self {
         self.retry_5xx = enabled;
         self
     }
 
+    /// Enables or disables automatic retries on transient transport errors for idempotent requests.
+    #[must_use]
     pub const fn retry_transport(mut self, enabled: bool) -> Self {
         self.retry_transport = enabled;
         self
     }
 
+    /// Enables or disables falling back to official origins after mirror failures.
+    #[must_use]
     pub const fn fallback_to_official(mut self, enabled: bool) -> Self {
         self.fallback_to_official = enabled;
         self
     }
 
+    /// Sets the maximum backoff wait duration for automatic rate-limit retries.
+    #[must_use]
     pub const fn max_retry_wait(mut self, wait: Duration) -> Self {
         self.max_retry_wait = wait;
         self
@@ -128,6 +144,8 @@ impl Default for HttpClientBuilder {
 }
 
 impl HttpClientBuilder {
+    /// Creates a new [`HttpClientBuilder`] with default `User-Agent`, timeout, mirror, and resilience policy.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             user_agent: concat!("mcapi/", env!("CARGO_PKG_VERSION")).to_string(),
@@ -140,28 +158,35 @@ impl HttpClientBuilder {
     }
 
     /// Sets the `User-Agent` header used when building an internal `reqwest::Client`.
+    #[must_use]
     pub fn user_agent(mut self, user_agent: impl Into<String>) -> Self {
         self.user_agent = user_agent.into();
         self
     }
 
+    /// Configures the [`Mirror`] routing strategy applied to public read requests.
+    #[must_use]
     pub fn mirror(mut self, mirror: Mirror) -> Self {
         self.mirror = mirror;
         self
     }
 
+    /// Configures the [`ResiliencePolicy`] (retries, backoff, and official fallback).
+    #[must_use]
     pub fn resilience(mut self, resilience: ResiliencePolicy) -> Self {
         self.resilience = resilience;
         self
     }
 
     /// Sets the request timeout when building an internal `reqwest::Client`.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
     }
 
     /// Adds a default header when building an internal `reqwest::Client`.
+    #[must_use]
     pub fn default_header(mut self, name: HeaderName, value: HeaderValue) -> Self {
         self.default_headers.insert(name, value);
         self
@@ -171,11 +196,13 @@ impl HttpClientBuilder {
     ///
     /// Note: `user_agent`, `timeout`, and `default_header` configure the internally constructed
     /// `reqwest::Client` and are bypassed when an external `reqwest::Client` is provided.
+    #[must_use]
     pub fn reqwest_client(mut self, client: Client) -> Self {
         self.client = Some(client);
         self
     }
 
+    /// Builds an [`HttpClient`] using the configured options.
     pub fn build(self) -> Result<HttpClient> {
         let client = match self.client {
             Some(client) => client,
@@ -214,32 +241,43 @@ pub struct HttpClient {
 }
 
 impl HttpClient {
+    /// Creates a new [`HttpClient`] with default configuration.
     pub fn new() -> Result<Self> {
         HttpClientBuilder::new().build()
     }
 
+    /// Returns an [`HttpClientBuilder`] for customizing headers, mirror routing, and retries.
+    #[must_use]
     pub fn builder() -> HttpClientBuilder {
         HttpClientBuilder::new()
     }
 
     /// Returns the underlying `reqwest::Client`.
+    #[must_use]
     pub fn reqwest_client(&self) -> &Client {
         &self.inner.client
     }
 
+    /// Returns the active [`Mirror`] routing strategy.
+    #[must_use]
     pub fn mirror(&self) -> &Mirror {
         &self.inner.mirror
     }
 
+    /// Returns the active [`ResiliencePolicy`].
+    #[must_use]
     pub fn resilience(&self) -> &ResiliencePolicy {
         &self.inner.resilience
     }
 
+    /// Returns the configured `User-Agent` string.
+    #[must_use]
     pub fn user_agent(&self) -> &str {
         &self.inner.user_agent
     }
 
     /// Resolves `official_url` through the active [`Mirror`].
+    #[must_use]
     pub fn resolve_url(&self, official_url: &str) -> String {
         self.inner.mirror.rewrite_url(official_url)
     }
@@ -463,7 +501,7 @@ impl HttpClient {
 
         match res {
             Ok(val) => Ok(val),
-            Err(Error::ApiStatus { status: 404, .. }) => Ok(None),
+            Err(Error::ApiStatus(ref err)) if err.status == 404 => Ok(None),
             Err(err) => Err(err),
         }
     }
@@ -599,17 +637,17 @@ impl HttpClient {
                         remaining,
                     });
                 }
-                Err(Error::ApiStatus { status, .. })
+                Err(Error::ApiStatus(ref err))
                     if idempotent
                         && resilience.retry_5xx
-                        && (500..600).contains(&status)
+                        && (500..600).contains(&err.status)
                         && attempt < resilience.max_retries =>
                 {
                     let backoff = backoff_with_jitter(attempt);
                     #[cfg(feature = "tracing")]
                     tracing::warn!(
                         url = %target_url,
-                        status,
+                        status = err.status,
                         attempt,
                         backoff_ms = backoff.as_millis() as u64,
                         "upstream 5xx error, retrying"
@@ -666,12 +704,7 @@ async fn check_response_status(response: Response, url: &str) -> Result<Response
 
     let body = read_bounded_error_body(response, MAX_ERROR_BODY_BYTES).await;
     let message = extract_api_error_message(&body, status);
-    Err(Error::ApiStatus {
-        status: status.as_u16(),
-        url: url.to_string(),
-        message,
-        body,
-    })
+    Err(Error::api_status(status.as_u16(), url, message, body))
 }
 
 async fn read_bounded_error_body(mut response: Response, max_bytes: usize) -> String {
@@ -777,24 +810,21 @@ fn should_fallback(err: &Error) -> bool {
         Error::Http(_) | Error::Json(_) => true,
         #[cfg(feature = "loaders")]
         Error::Xml(_) => true,
-        Error::ApiStatus { status, .. } => *status == 404 || *status >= 500,
+        Error::ApiStatus(err) => err.status == 404 || err.status >= 500,
         _ => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    #[path = "../../../tests/common/mod.rs"]
-    mod common;
-
     use std::time::Duration;
 
-    use common::{MockResponse, MockServer};
     use serde_json::json;
 
     use super::{HttpClient, ResiliencePolicy};
     use crate::Error;
     use crate::mirror::{Mirror, RewriteRule};
+    use crate::test_common::{MockResponse, MockServer};
 
     #[tokio::test]
     async fn rate_limit_fast_fail_and_auto_retry() {
@@ -932,7 +962,7 @@ mod tests {
             .await
             .unwrap_err();
         match err {
-            Error::ApiStatus { message, .. } => assert!(message.ends_with("...")),
+            Error::ApiStatus(err) => assert!(err.message.ends_with("...")),
             other => panic!("expected ApiStatus, got {other:?}"),
         }
     }
@@ -1021,14 +1051,9 @@ mod tests {
             .await
             .unwrap_err();
         match ascii_err {
-            Error::ApiStatus {
-                status: 502,
-                body,
-                message,
-                ..
-            } => {
-                assert_eq!(body.len(), 64 * 1024);
-                assert!(message.ends_with("..."));
+            Error::ApiStatus(err) if err.status == 502 => {
+                assert_eq!(err.body.len(), 64 * 1024);
+                assert!(err.message.ends_with("..."));
             }
             other => panic!("expected ApiStatus 502, got {other:?}"),
         }
@@ -1038,15 +1063,10 @@ mod tests {
             .await
             .unwrap_err();
         match utf8_err {
-            Error::ApiStatus {
-                status: 500,
-                body,
-                message,
-                ..
-            } => {
-                assert!(body.len() <= 64 * 1024);
-                assert!(!body.contains('\u{FFFD}'));
-                assert!(message.ends_with("..."));
+            Error::ApiStatus(err) if err.status == 500 => {
+                assert!(err.body.len() <= 64 * 1024);
+                assert!(!err.body.contains('\u{FFFD}'));
+                assert!(err.message.ends_with("..."));
             }
             other => panic!("expected ApiStatus 500, got {other:?}"),
         }
@@ -1160,7 +1180,7 @@ mod tests {
             })
             .await
             .unwrap_err();
-        assert!(matches!(err, Error::ApiStatus { status: 503, .. }));
+        assert!(matches!(err, Error::ApiStatus(ref e) if e.status == 503));
         assert_eq!(official_srv.recorded_requests().len(), 1);
         assert!(mirror_srv.recorded_requests().is_empty());
 

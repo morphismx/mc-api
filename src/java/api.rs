@@ -91,7 +91,7 @@ impl JavaClient {
         };
         match res {
             Ok(list) => Ok(list),
-            Err(Error::ApiStatus { status: 404, .. }) => Ok(Vec::new()),
+            Err(Error::ApiStatus(ref err)) if err.status == 404 => Ok(Vec::new()),
             Err(err) => Err(err),
         }
     }

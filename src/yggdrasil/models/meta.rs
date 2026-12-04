@@ -4,7 +4,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 
 /// Metadata returned by `GET /` on an authlib-injector / Yggdrasil API root.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerMetadata {
     #[serde(default)]
@@ -16,7 +16,7 @@ pub struct ServerMetadata {
 }
 
 /// Descriptive server metadata nested under `ServerMetadata::meta`.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MetaInfo {
     #[serde(default)]
@@ -50,7 +50,7 @@ pub struct MetaInfo {
 }
 
 /// Optional links advertised by the Yggdrasil server.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MetaLinks {
     #[serde(default)]
@@ -63,7 +63,7 @@ pub struct MetaLinks {
 
 /// Parsed server metadata paired with the exact raw JSON string returned by the server
 /// (useful for `authlib-injector`'s `prefetched` JVM parameter).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MetadataDocument {
     pub metadata: ServerMetadata,
     pub raw_json: String,
@@ -71,6 +71,7 @@ pub struct MetadataDocument {
 
 impl MetadataDocument {
     /// Encodes the raw metadata JSON document as Base64 for `-Dauthlibinjector.yggdrasil.prefetched`.
+    #[must_use]
     pub fn to_prefetched_base64(&self) -> String {
         STANDARD.encode(self.raw_json.as_bytes())
     }

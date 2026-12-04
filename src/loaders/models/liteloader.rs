@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 /// Official LiteLoader `versions.json` manifest.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct LiteLoaderManifest {
     #[serde(default)]
     pub meta: serde_json::Value,
@@ -12,7 +12,7 @@ pub struct LiteLoaderManifest {
 }
 
 /// LiteLoader builds grouped under a single Minecraft version.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct LiteLoaderMcVersions {
     #[serde(default)]
     pub artefacts: HashMap<String, HashMap<String, LiteLoaderArtifact>>,
@@ -23,7 +23,7 @@ pub struct LiteLoaderMcVersions {
 }
 
 /// Individual LiteLoader build descriptor.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LiteLoaderArtifact {
     pub file: String,

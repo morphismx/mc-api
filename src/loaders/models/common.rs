@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 /// Launch profile JSON returned by Fabric/Quilt Meta `/profile/json` and `/server/json`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LoaderLaunchProfile {
     pub id: String,
@@ -32,6 +32,7 @@ pub enum LoaderMainClass {
 
 impl LoaderMainClass {
     /// Returns the client launch main class (`Single` value or `Split["client"]`).
+    #[must_use]
     pub fn client_class(&self) -> Option<&str> {
         match self {
             LoaderMainClass::Single(cls) => Some(cls.as_str()),
@@ -40,6 +41,7 @@ impl LoaderMainClass {
     }
 
     /// Returns the server launch main class (`Single` value or `Split["server"]`).
+    #[must_use]
     pub fn server_class(&self) -> Option<&str> {
         match self {
             LoaderMainClass::Single(cls) => Some(cls.as_str()),
@@ -62,6 +64,7 @@ pub struct LoaderLibrary {
 
 impl LoaderLibrary {
     /// Resolves this library's full Maven download [`Url`] using `self.url` as base repository.
+    #[must_use]
     pub fn artifact_url(&self) -> Option<Url> {
         let base = self.url.as_ref()?.as_str();
         let (coords, ext) = match self.name.split_once('@') {

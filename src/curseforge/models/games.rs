@@ -7,7 +7,7 @@ use super::minecraft::GameVersionTypeStatus;
 use crate::util::deserialize_optional_url;
 
 /// A game entry returned by `/v1/games`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Game {
     pub id: u32,
@@ -20,7 +20,7 @@ pub struct Game {
 }
 
 /// Asset URLs associated with a [`Game`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GameAssets {
     #[serde(default, deserialize_with = "deserialize_optional_url")]
@@ -52,7 +52,7 @@ define_u8_enum! {
 }
 
 /// Game version type metadata returned by `/v1/games/{gameId}/version-types`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GameVersionType {
     pub id: u32,
@@ -66,7 +66,7 @@ pub struct GameVersionType {
 }
 
 /// Game versions grouped by type returned by `/v1/games/{gameId}/versions`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GameVersionsByType {
     #[serde(rename = "type")]
@@ -75,7 +75,7 @@ pub struct GameVersionsByType {
 }
 
 /// Detailed game versions grouped by type returned by `/v2/games/{gameId}/versions`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GameVersionsByTypeV2 {
     #[serde(rename = "type")]
@@ -84,10 +84,43 @@ pub struct GameVersionsByTypeV2 {
 }
 
 /// Individual version item inside [`GameVersionsByTypeV2`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GameVersion {
     pub id: u32,
     pub slug: String,
     pub name: String,
+}
+
+/// Fluent query builder for `GET /v1/games`.
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GamesQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_size: Option<u32>,
+}
+
+impl GamesQuery {
+    /// Creates an empty [`GamesQuery`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the zero-based pagination offset (`index`).
+    #[must_use]
+    pub fn index(mut self, index: u32) -> Self {
+        self.index = Some(index);
+        self
+    }
+
+    /// Sets the maximum number of games per page (`pageSize`).
+    #[must_use]
+    pub fn page_size(mut self, page_size: u32) -> Self {
+        self.page_size = Some(page_size);
+        self
+    }
 }

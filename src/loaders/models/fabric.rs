@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 /// Complete `/v2/versions` response from Fabric Meta.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct FabricAllVersions {
     #[serde(default)]
     pub game: Vec<FabricGameVersion>,
@@ -64,7 +64,7 @@ pub struct FabricInstallerVersion {
 
 /// Combined loader + intermediary + launcher metadata returned by
 /// `/v2/versions/loader/{game_version}`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FabricLoaderEntry {
     pub loader: FabricLoaderVersion,

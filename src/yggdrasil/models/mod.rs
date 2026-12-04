@@ -1,5 +1,10 @@
+//! Data models for Yggdrasil authentication, server metadata, and player profiles.
+
+/// Authentication request and response models (`/authserver/*`).
 pub mod auth;
+/// Server root metadata models (`GET /`).
 pub mod meta;
+/// Player profile, UUID lookup, and skin model types.
 pub mod profile;
 
 pub use auth::{

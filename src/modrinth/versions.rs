@@ -44,7 +44,7 @@ impl ModrinthClient {
     }
 
     /// Batch-fetches versions via `GET /v2/versions?ids=[...]`.
-    pub async fn versions(&self, ids: &[&str]) -> Result<Vec<Version>> {
+    pub async fn versions(&self, ids: &[impl AsRef<str>]) -> Result<Vec<Version>> {
         self.get_by_ids("/versions", ids).await
     }
 }

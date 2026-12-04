@@ -1,7 +1,9 @@
 use serde::Serialize;
 
 use super::CurseForgeClient;
-use super::models::{MinecraftGameVersion, MinecraftModLoaderIndex, MinecraftModLoaderVersion};
+use super::models::{
+    MinecraftGameVersion, MinecraftModLoaderIndex, MinecraftModLoaderVersion, ModLoadersQuery,
+};
 use crate::error::Result;
 use crate::util::encode_path_segment;
 
@@ -9,13 +11,6 @@ use crate::util::encode_path_segment;
 #[serde(rename_all = "camelCase")]
 struct VersionsQuery {
     sort_descending: Option<bool>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ModLoadersQuery<'a> {
-    version: Option<&'a str>,
-    include_all: Option<bool>,
 }
 
 impl CurseForgeClient {
@@ -38,17 +33,9 @@ impl CurseForgeClient {
     /// Lists Minecraft mod loader index entries via `GET /v1/minecraft/modloader`.
     pub async fn minecraft_modloaders(
         &self,
-        version: Option<&str>,
-        include_all: Option<bool>,
+        query: &ModLoadersQuery,
     ) -> Result<Vec<MinecraftModLoaderIndex>> {
-        self.get_data_query(
-            "/v1/minecraft/modloader",
-            &ModLoadersQuery {
-                version,
-                include_all,
-            },
-        )
-        .await
+        self.get_data_query("/v1/minecraft/modloader", query).await
     }
 
     /// Fetches details for a specific Minecraft mod loader via

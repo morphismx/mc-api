@@ -16,7 +16,7 @@ pub enum UserRole {
 }
 
 /// Payout summary attached to an authenticated [`User`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct PayoutData {
     #[serde(default)]
     pub balance: Option<f64>,
@@ -29,7 +29,7 @@ pub struct PayoutData {
 }
 
 /// Modrinth user account returned by `/v2/user` and `/v2/user/{id|username}`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct User {
     pub id: String,
     pub username: String,
@@ -60,7 +60,8 @@ pub struct User {
 /// Patch payload for `PATCH /v2/user/{id|username}`.
 #[cfg(feature = "modrinth-write")]
 #[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
-#[derive(Clone, Debug, Default, Serialize)]
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, Serialize, Eq, PartialEq)]
 pub struct ModifyUserRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
@@ -74,6 +75,51 @@ pub struct ModifyUserRequest {
     pub payout_data: Option<serde_json::Value>,
 }
 
+#[cfg(feature = "modrinth-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
+impl ModifyUserRequest {
+    /// Creates an empty [`ModifyUserRequest`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Updates the user's handle (`username`).
+    #[must_use]
+    pub fn username(mut self, username: impl Into<String>) -> Self {
+        self.username = Some(username.into());
+        self
+    }
+
+    /// Updates the user's display name.
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// Updates the user's email address.
+    #[must_use]
+    pub fn email(mut self, email: impl Into<String>) -> Self {
+        self.email = Some(email.into());
+        self
+    }
+
+    /// Updates the user's profile biography.
+    #[must_use]
+    pub fn bio(mut self, bio: impl Into<String>) -> Self {
+        self.bio = Some(bio.into());
+        self
+    }
+
+    /// Updates the user's payout configuration JSON object.
+    #[must_use]
+    pub fn payout_data(mut self, payout_data: serde_json::Value) -> Self {
+        self.payout_data = Some(payout_data);
+        self
+    }
+}
+
 /// Single payout transaction entry inside [`PayoutHistory`].
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct PayoutEntry {
@@ -83,7 +129,7 @@ pub struct PayoutEntry {
 }
 
 /// Payout history returned by `GET /v2/user/{id|username}/payouts`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct PayoutHistory {
     pub all_time: String,
     pub last_month: String,

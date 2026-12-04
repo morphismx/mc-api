@@ -39,14 +39,14 @@ pub struct VersionManifestEntry {
 }
 
 /// Complete `version_manifest_v2.json` payload from `piston-meta.mojang.com`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct VersionManifestV2 {
     pub latest: VersionManifestLatest,
     pub versions: Vec<VersionManifestEntry>,
 }
 
 /// Detailed Minecraft client/server version metadata JSON (`<version>.json`).
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GameVersionMetadata {
     pub id: String,
@@ -79,7 +79,7 @@ pub struct GameVersionMetadata {
 }
 
 /// Modern `arguments` block (`game` and `jvm` argument items).
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 pub struct Arguments {
     #[serde(default)]
     pub game: Vec<ArgumentItem>,
@@ -88,7 +88,7 @@ pub struct Arguments {
 }
 
 /// Individual argument entry — either a literal string or a conditional rule block.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(untagged)]
 pub enum ArgumentItem {
     Simple(String),
@@ -99,7 +99,7 @@ pub enum ArgumentItem {
 }
 
 /// Single or multi-string value inside a conditional [`ArgumentItem`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(untagged)]
 pub enum ArgumentValue {
     Single(String),
@@ -118,7 +118,7 @@ pub struct AssetIndexReference {
 }
 
 /// Primary jar/mappings downloads for a Minecraft version.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct VersionDownloads {
     #[serde(default)]
     pub client: Option<DownloadArtifact>,
@@ -156,7 +156,7 @@ pub struct LibraryExtract {
 }
 
 /// Maven library dependency entry inside [`GameVersionMetadata`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct Library {
     pub name: String,
     #[serde(default)]
@@ -172,7 +172,7 @@ pub struct Library {
 }
 
 /// Artifact and native classifier downloads for a [`Library`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct LibraryDownloads {
     #[serde(default)]
     pub artifact: Option<DownloadArtifact>,
@@ -203,7 +203,7 @@ pub struct OsRule {
 }
 
 /// Conditional rule attached to libraries and launch arguments.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct Rule {
     pub action: RuleAction,
     #[serde(default)]
@@ -213,14 +213,14 @@ pub struct Rule {
 }
 
 /// Client log4j configuration spec.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct LoggingSpec {
     #[serde(default)]
     pub client: Option<LoggingClientSpec>,
 }
 
 /// Client logging config descriptor inside [`LoggingSpec`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct LoggingClientSpec {
     pub argument: String,
     pub file: LoggingFileArtifact,
@@ -229,7 +229,7 @@ pub struct LoggingClientSpec {
 }
 
 /// Downloadable log4j XML artifact inside [`LoggingClientSpec`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct LoggingFileArtifact {
     pub id: String,
     pub sha1: String,
@@ -238,7 +238,7 @@ pub struct LoggingFileArtifact {
 }
 
 /// Asset index mapping virtual resource paths to hashed objects.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct AssetIndex {
     pub objects: HashMap<String, AssetObject>,
     #[serde(default, rename = "virtual")]
@@ -256,6 +256,7 @@ pub struct AssetObject {
 
 impl AssetObject {
     /// Returns `<hash[0..2]>/<hash>` relative object storage path when `hash` is valid hex.
+    #[must_use]
     pub fn relative_path(&self) -> Option<String> {
         if self.hash.len() < 2 || !self.hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
@@ -269,6 +270,7 @@ impl AssetObject {
     ///
     /// Apply [`crate::Mirror::rewrite_url`] / [`crate::Mirror::candidate_urls`] or pass directly
     /// to [`crate::HttpClient::stream`] for mirror routing and fallback.
+    #[must_use]
     pub fn download_url(&self) -> Option<Url> {
         let rel = self.relative_path()?;
         Url::parse(&format!("https://resources.download.minecraft.net/{rel}")).ok()

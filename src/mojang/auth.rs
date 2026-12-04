@@ -142,29 +142,27 @@ impl MojangClient {
             .await
         {
             Ok(resp) => Ok(DeviceCodePollStatus::Authorized(resp.json().await?)),
-            Err(Error::ApiStatus {
-                status, ref body, ..
-            }) => {
-                if let Ok(parsed) = serde_json::from_str::<MsTokenErrorBody>(body) {
+            Err(Error::ApiStatus(err)) => {
+                if let Ok(parsed) = serde_json::from_str::<MsTokenErrorBody>(&err.body) {
                     match parsed.error.as_str() {
                         "authorization_pending" => Ok(DeviceCodePollStatus::Pending),
                         "slow_down" => Ok(DeviceCodePollStatus::SlowDown),
                         "expired_token" => Err(Error::DeviceCodeExpired),
                         "authorization_declined" => Err(Error::DeviceCodeDeclined),
-                        _ => Err(Error::ApiStatus {
-                            status,
+                        _ => Err(Error::api_status(
+                            err.status,
                             url,
-                            message: parsed.error_description.unwrap_or(parsed.error),
-                            body: body.clone(),
-                        }),
+                            parsed.error_description.unwrap_or(parsed.error),
+                            err.body,
+                        )),
                     }
                 } else {
-                    Err(Error::ApiStatus {
-                        status,
+                    Err(Error::api_status(
+                        err.status,
                         url,
-                        message: "unexpected OAuth token polling response".to_string(),
-                        body: body.clone(),
-                    })
+                        "unexpected OAuth token polling response",
+                        err.body,
+                    ))
                 }
             }
             Err(err) => Err(err),
@@ -182,10 +180,13 @@ impl MojangClient {
             tokio::time::Instant::now() + Duration::from_secs(device.expires_in.clamp(1, 86_400));
 
         loop {
-            if tokio::time::Instant::now() >= deadline {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
                 return Err(Error::DeviceCodeExpired);
             }
-            tokio::time::sleep(interval).await;
+            // Clamp to the remaining lifetime so we do not oversleep past deadline and
+            // still perform one final poll right before expiry.
+            tokio::time::sleep(interval.min(remaining)).await;
 
             match self
                 .poll_ms_device_code_once(client_id, &device.device_code)
@@ -320,25 +321,21 @@ impl MojangClient {
             .await
         {
             Ok(resp) => resp,
-            Err(Error::ApiStatus {
-                status: status @ (400 | 401 | 403),
-                ref body,
-                ..
-            }) => {
-                if let Ok(raw_err) = serde_json::from_str::<XstsErrorRaw>(body) {
-                    return Err(Error::XstsRejected(XstsError {
-                        xerr: raw_err.x_err,
-                        kind: XstsErrorKind::from_xerr(raw_err.x_err),
-                        message: raw_err.message,
-                        redirect: raw_err.redirect,
-                    }));
+            Err(Error::ApiStatus(err)) if matches!(err.status, 400 | 401 | 403) => {
+                if let Ok(raw_err) = serde_json::from_str::<XstsErrorRaw>(&err.body) {
+                    return Err(Error::XstsRejected(Box::new(XstsError::new(
+                        raw_err.x_err,
+                        XstsErrorKind::from_xerr(raw_err.x_err),
+                        raw_err.message,
+                        raw_err.redirect,
+                    ))));
                 }
-                return Err(Error::ApiStatus {
-                    status,
+                return Err(Error::api_status(
+                    err.status,
                     url,
-                    message: "XSTS unauthorized".to_string(),
-                    body: body.clone(),
-                });
+                    "XSTS unauthorized",
+                    err.body,
+                ));
             }
             Err(err) => return Err(err),
         };
@@ -377,11 +374,31 @@ impl MojangClient {
     }
 
     /// Executes the full authentication chain from an existing Microsoft OAuth access token:
-    /// Xbox Live → XSTS → `login_with_xbox` → optional entitlement verification → profile fetch.
+    /// Xbox Live → XSTS → `login_with_xbox` → entitlement ownership check → profile fetch.
     ///
+    /// Returns [`Error::DoesNotOwnMinecraft`] if the account does not own Minecraft: Java Edition.
     /// If the account owns Minecraft but has not yet created a Java Edition profile
     /// (`GET /minecraft/profile` returns HTTP `404`), `profile` is returned as `None`.
     pub async fn login_full_from_ms_token(
+        &self,
+        ms_access_token: &str,
+    ) -> Result<MinecraftLoginSession> {
+        self.login_full_inner(ms_access_token, true).await
+    }
+
+    /// Executes the full authentication chain from an existing Microsoft OAuth access token
+    /// without querying `/entitlements/mcstore` ownership.
+    ///
+    /// If the account has not yet created a Java Edition profile (`GET /minecraft/profile`
+    /// returns HTTP `404`), `profile` is returned as `None`.
+    pub async fn login_full_from_ms_token_unchecked(
+        &self,
+        ms_access_token: &str,
+    ) -> Result<MinecraftLoginSession> {
+        self.login_full_inner(ms_access_token, false).await
+    }
+
+    async fn login_full_inner(
         &self,
         ms_access_token: &str,
         check_ownership: bool,
@@ -403,7 +420,7 @@ impl MojangClient {
 
         let profile = match authed.profile().await {
             Ok(p) => Some(p),
-            Err(Error::ApiStatus { status: 404, .. }) => None,
+            Err(Error::ApiStatus(ref err)) if err.status == 404 => None,
             Err(err) => return Err(err),
         };
 

@@ -64,14 +64,21 @@ impl ModrinthClient {
     /// Batch looks up versions from file hashes via `POST /v2/version_files`.
     pub async fn versions_from_hashes(
         &self,
-        hashes: &[&str],
+        hashes: &[impl AsRef<str>],
         algorithm: HashAlgorithm,
     ) -> Result<HashMap<String, Version>> {
-        for hash in hashes {
+        let hash_refs: Vec<&str> = hashes.iter().map(AsRef::as_ref).collect();
+        for hash in &hash_refs {
             check_hash(hash, algorithm)?;
         }
-        self.post_json("/version_files", &HashesBody { hashes, algorithm })
-            .await
+        self.post_json(
+            "/version_files",
+            &HashesBody {
+                hashes: &hash_refs,
+                algorithm,
+            },
+        )
+        .await
     }
 
     /// Finds the latest compatible version for a file hash via

@@ -34,7 +34,9 @@ pub fn verify_property_signature(property: &ProfileProperty, public_key_pem: &st
         .signature
         .as_deref()
         .ok_or_else(|| Error::MissingSignature(property.name.clone()))?;
-    let signature = STANDARD.decode(sig_b64.trim().as_bytes())?;
+    let signature = STANDARD
+        .decode(sig_b64.trim().as_bytes())
+        .map_err(Error::base64)?;
     let public_key = parse_public_key_pem(public_key_pem)?;
     public_key
         .pkcs1v15_verify::<Sha1>(property.value.as_bytes(), &signature)

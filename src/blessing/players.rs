@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use super::models::Player;
+use super::models::{Player, TextureSlot};
 use super::{Authed, NameBody};
 use crate::error::Result;
 
@@ -15,7 +15,7 @@ struct SetTexturesBody {
 #[derive(Serialize)]
 struct ClearTexturesBody<'a> {
     #[serde(rename = "type")]
-    types: &'a [&'a str],
+    types: &'a [TextureSlot],
 }
 
 impl<'a> Authed<'a> {
@@ -52,10 +52,10 @@ impl<'a> Authed<'a> {
         .await
     }
 
-    /// Clears selected texture slots (`"skin"` and/or `"cape"`) via
+    /// Clears selected texture slots ([`TextureSlot::Skin`] and/or [`TextureSlot::Cape`]) via
     /// `DELETE /api/players/{pid}/textures`.
-    pub async fn clear_player_textures(&self, pid: u64, clear_types: &[&str]) -> Result<()> {
-        let body = ClearTexturesBody { types: clear_types };
+    pub async fn clear_player_textures(&self, pid: u64, slots: &[TextureSlot]) -> Result<()> {
+        let body = ClearTexturesBody { types: slots };
         self.send_unit(&format!("/players/{pid}/textures"), |c, t| {
             c.delete(t).json(&body)
         })

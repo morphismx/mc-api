@@ -24,7 +24,7 @@ define_u8_enum! {
 }
 
 /// Minecraft game version metadata returned by `GET /v1/minecraft/version`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MinecraftGameVersion {
     pub id: u32,
@@ -43,7 +43,7 @@ pub struct MinecraftGameVersion {
 }
 
 /// Summary mod loader entry returned by `/v1/minecraft/modloader`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MinecraftModLoaderIndex {
     pub name: String,
@@ -56,7 +56,7 @@ pub struct MinecraftModLoaderIndex {
 }
 
 /// Detailed mod loader metadata returned by `/v1/minecraft/modloader/{modLoaderName}`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MinecraftModLoaderVersion {
     pub id: u32,
@@ -102,4 +102,37 @@ pub struct MinecraftModLoaderVersion {
     pub mc_game_version_type_status: Option<GameVersionTypeStatus>,
     #[serde(default)]
     pub install_profile_json: Option<String>,
+}
+
+/// Fluent query builder for `GET /v1/minecraft/modloader`.
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModLoadersQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include_all: Option<bool>,
+}
+
+impl ModLoadersQuery {
+    /// Creates an empty [`ModLoadersQuery`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Filters mod loaders compatible with the given Minecraft `version` string.
+    #[must_use]
+    pub fn version(mut self, version: impl Into<String>) -> Self {
+        self.version = Some(version.into());
+        self
+    }
+
+    /// Includes all loader versions rather than only latest/recommended entries when `true`.
+    #[must_use]
+    pub fn include_all(mut self, include_all: bool) -> Self {
+        self.include_all = Some(include_all);
+        self
+    }
 }

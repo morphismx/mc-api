@@ -1,8 +1,10 @@
 //! Yggdrasil authentication, session, profile, and optional authlib-injector / RSA verification.
 
+/// Client for `authlib-injector` build metadata and download URLs.
 #[cfg(feature = "yggdrasil-authlib")]
 #[cfg_attr(docsrs, doc(cfg(feature = "yggdrasil-authlib")))]
 pub mod authlib_injector;
+/// Data models for Yggdrasil authentication, server metadata, and profiles.
 pub mod models;
 #[cfg(feature = "yggdrasil-verify")]
 #[cfg_attr(docsrs, doc(cfg(feature = "yggdrasil-verify")))]
@@ -45,7 +47,8 @@ pub struct YggdrasilClient {
 }
 
 impl YggdrasilClient {
-    pub fn new(api_root: impl Into<String>) -> Result<Self> {
+    /// Creates a new [`YggdrasilClient`] pointing at `api_root`.
+    pub fn new(api_root: impl AsRef<str>) -> Result<Self> {
         Self::from_http(HttpClient::new()?, api_root)
     }
 
@@ -53,8 +56,8 @@ impl YggdrasilClient {
     ///
     /// Returns [`Error::Url`] or [`Error::InvalidInput`] if `api_root` is not a valid
     /// `http://` or `https://` URL.
-    pub fn from_http(http: HttpClient, api_root: impl Into<String>) -> Result<Self> {
-        let parsed = crate::util::validate_http_url(&api_root.into())?;
+    pub fn from_http(http: HttpClient, api_root: impl AsRef<str>) -> Result<Self> {
+        let parsed = crate::util::validate_http_url(api_root.as_ref())?;
         Ok(Self {
             api_root: normalize_url(&parsed),
             http,
@@ -123,15 +126,20 @@ impl YggdrasilClient {
         Err(Error::InvalidAliLocation)
     }
 
+    /// Returns the normalized Yggdrasil API root URL.
+    #[must_use]
     pub fn api_root(&self) -> &str {
         &self.api_root
     }
 
+    /// Returns a reference to the underlying shared [`HttpClient`].
+    #[must_use]
     pub fn http(&self) -> &HttpClient {
         &self.http
     }
 
     /// Returns an authenticated view bound to `access_token`.
+    #[must_use]
     pub fn authed<'a>(&'a self, access_token: &'a str) -> Authed<'a> {
         Authed::new(self, access_token)
     }
@@ -181,7 +189,7 @@ impl YggdrasilClient {
             .await
         {
             Ok(_) => Ok(true),
-            Err(Error::ApiStatus { status: 403, .. }) => Ok(false),
+            Err(Error::ApiStatus(ref err)) if err.status == 403 => Ok(false),
             Err(err) => Err(map_yggdrasil_error(err)),
         }
     }
@@ -225,9 +233,19 @@ impl YggdrasilClient {
             .map_err(map_yggdrasil_error)
     }
 
-    /// Fetches a player's full profile (with optional signed textures) via
-    /// `GET /sessionserver/session/minecraft/profile/{uuid}`.
-    pub async fn profile(&self, uuid: McUuid, unsigned: bool) -> Result<Option<GameProfile>> {
+    /// Fetches a player's unsigned profile via
+    /// `GET /sessionserver/session/minecraft/profile/{uuid}?unsigned=true`.
+    pub async fn profile(&self, uuid: McUuid) -> Result<Option<GameProfile>> {
+        self.profile_inner(uuid, true).await
+    }
+
+    /// Fetches a player's signed profile (including RSA signature on `textures`) via
+    /// `GET /sessionserver/session/minecraft/profile/{uuid}?unsigned=false`.
+    pub async fn signed_profile(&self, uuid: McUuid) -> Result<Option<GameProfile>> {
+        self.profile_inner(uuid, false).await
+    }
+
+    async fn profile_inner(&self, uuid: McUuid, unsigned: bool) -> Result<Option<GameProfile>> {
         let url = self.endpoint(&format!(
             "/sessionserver/session/minecraft/profile/{}",
             uuid.to_undashed()
@@ -240,13 +258,14 @@ impl YggdrasilClient {
     }
 
     /// Looks up UUIDs and canonical names for up to 10 usernames via `POST /api/profiles/minecraft`.
-    pub async fn profiles_by_names(&self, names: &[&str]) -> Result<Vec<NameUuidEntry>> {
+    pub async fn profiles_by_names(&self, names: &[impl AsRef<str>]) -> Result<Vec<NameUuidEntry>> {
         if names.is_empty() || names.len() > 10 {
             return Err(Error::InvalidInput(
                 "profiles_by_names accepts between 1 and 10 usernames".to_string(),
             ));
         }
-        self.post_yggdrasil_inner("/api/profiles/minecraft", names, true)
+        let name_refs: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+        self.post_yggdrasil_inner("/api/profiles/minecraft", &name_refs, true)
             .await
     }
 
@@ -374,14 +393,10 @@ fn normalize_url(url: &Url) -> String {
 }
 
 fn map_yggdrasil_error(err: Error) -> Error {
-    if let Error::ApiStatus { ref body, .. } = err
-        && let Ok(parsed) = serde_json::from_str::<YggdrasilErrorBody>(body)
+    if let Error::ApiStatus(ref api_err) = err
+        && let Ok(parsed) = serde_json::from_str::<YggdrasilErrorBody>(&api_err.body)
     {
-        return Error::Yggdrasil {
-            error: parsed.error,
-            error_message: parsed.error_message,
-            cause: parsed.cause,
-        };
+        return Error::yggdrasil(parsed.error, parsed.error_message, parsed.cause);
     }
     err
 }

@@ -1,12 +1,17 @@
+//! URL prefix rewrite rules and built-in mirror routing presets (BMCLAPI, MCIM, China).
+
 /// A prefix rewrite rule mapping an upstream origin/prefix to a mirror prefix.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RewriteRule {
+    /// Upstream URL prefix to match on a segment boundary.
     pub from: String,
+    /// Replacement mirror URL prefix.
     pub to: String,
 }
 
 impl RewriteRule {
     /// Creates a new URL prefix rewrite rule.
+    #[must_use]
     pub fn new(from: impl Into<String>, to: impl Into<String>) -> Self {
         Self {
             from: from.into().trim_end_matches('/').to_string(),
@@ -15,6 +20,7 @@ impl RewriteRule {
     }
 
     /// Applies this rule if `url` starts with `self.from` on a segment boundary.
+    #[must_use]
     pub fn apply(&self, url: &str) -> Option<String> {
         let rest = url.strip_prefix(&self.from)?;
         if rest.is_empty() || rest.starts_with('/') || rest.starts_with('?') {
@@ -137,6 +143,7 @@ const MCIM_RULES: &[(&str, &str)] = &[
 impl Mirror {
     /// Rewrites `url` according to this mirror configuration, returning the original URL
     /// if no rule matches.
+    #[must_use]
     pub fn rewrite_url(&self, url: &str) -> String {
         let mut first = None;
         self.visit_mirror_candidates(url, &mut |rewritten| {
@@ -147,6 +154,7 @@ impl Mirror {
     }
 
     /// Returns `true` if `self` rewrites `url` to a different target URL.
+    #[must_use]
     pub fn is_rewritten(&self, url: &str) -> bool {
         let mut found = false;
         self.visit_mirror_candidates(url, &mut |_| {
@@ -158,6 +166,7 @@ impl Mirror {
 
     /// Returns all distinct candidate URLs for `official_url` in priority order
     /// (matching mirror URLs first, followed by `official_url` as the final fallback).
+    #[must_use]
     pub fn candidate_urls(&self, official_url: &str) -> Vec<String> {
         let mut out = Vec::new();
         self.visit_mirror_candidates(official_url, &mut |rewritten| {

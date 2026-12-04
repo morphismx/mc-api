@@ -18,6 +18,7 @@ pub enum MojangPlatform {
 
 impl MojangPlatform {
     /// Returns the Mojang `all.json` platform key string.
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             MojangPlatform::Linux => "linux",
@@ -32,7 +33,7 @@ impl MojangPlatform {
 }
 
 /// Top-level `all.json` index mapping platform key → component name → runtime entries.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 pub struct MojangJavaRuntimes {
     #[serde(flatten)]
     pub platforms: HashMap<String, HashMap<String, Vec<MojangRuntimeEntry>>>,
@@ -41,6 +42,7 @@ pub struct MojangJavaRuntimes {
 impl MojangJavaRuntimes {
     /// Looks up runtime entries for `platform` (e.g., `"windows-x64"`) and `component`
     /// (e.g., `"java-runtime-gamma"`).
+    #[must_use]
     pub fn for_platform_and_component(
         &self,
         platform: &str,
@@ -54,7 +56,7 @@ impl MojangJavaRuntimes {
 }
 
 /// Single Java runtime entry inside [`MojangJavaRuntimes`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct MojangRuntimeEntry {
     pub availability: MojangAvailability,
     pub manifest: MojangManifestRef,
@@ -62,7 +64,7 @@ pub struct MojangRuntimeEntry {
 }
 
 /// Availability metadata for a Mojang Java runtime entry.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct MojangAvailability {
     pub group: u32,
     pub progress: u32,
@@ -72,21 +74,21 @@ pub struct MojangAvailability {
 pub type MojangManifestRef = MojangRuntimeArtifact;
 
 /// Version label and release timestamp for a Mojang Java runtime entry.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct MojangRuntimeVersion {
     pub name: String,
     pub released: String,
 }
 
 /// Complete per-runtime file manifest fetched from [`MojangManifestRef::url`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct MojangRuntimeFileManifest {
     pub files: HashMap<String, MojangRuntimeFile>,
 }
 
 /// Individual file, directory, or symlink entry inside [`MojangRuntimeFileManifest`].
 #[non_exhaustive]
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum MojangRuntimeFile {
     File {
@@ -101,7 +103,7 @@ pub enum MojangRuntimeFile {
 }
 
 /// Download variants (`raw` and optional `lzma`) for a Mojang runtime file.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct MojangRuntimeDownloads {
     pub raw: MojangRuntimeArtifact,
     #[serde(default)]
@@ -109,7 +111,7 @@ pub struct MojangRuntimeDownloads {
 }
 
 /// Download URL, SHA-1, and size for a Mojang runtime artifact.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct MojangRuntimeArtifact {
     pub sha1: String,
     pub size: u64,

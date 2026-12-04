@@ -35,7 +35,7 @@ impl SessionProfile {
 }
 
 /// Mojang RSA public keys returned by `GET /publickeys`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicKeysResponse {
     #[serde(default)]
@@ -45,7 +45,7 @@ pub struct PublicKeysResponse {
 }
 
 /// Single RSA key entry in [`PublicKeysResponse`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicKeyItem {
     pub public_key: String,

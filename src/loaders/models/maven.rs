@@ -17,6 +17,7 @@ pub struct MavenMetadata {
 
 impl MavenMetadata {
     /// Returns the list of published versions from `versioning.versions`.
+    #[must_use]
     pub fn versions(&self) -> &[String] {
         &self.versioning.versions.versions
     }

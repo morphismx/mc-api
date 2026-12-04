@@ -1,6 +1,10 @@
+//! Minecraft UUID wrapper supporting undashed/hyphenated serde and offline-mode v3 UUIDs.
+
 use std::fmt;
 use std::str::FromStr;
 
+/// Re-export of [`uuid::Uuid`] used inside [`McUuid`].
+pub use ::uuid::Uuid;
 use md5::{Digest, Md5};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
@@ -13,10 +17,14 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 pub struct McUuid(pub ::uuid::Uuid);
 
 impl McUuid {
+    /// Wraps an existing [`Uuid`].
+    #[must_use]
     pub const fn new(uuid: ::uuid::Uuid) -> Self {
         Self(uuid)
     }
 
+    /// Generates a random v4 [`McUuid`].
+    #[must_use]
     pub fn new_v4() -> Self {
         Self(::uuid::Uuid::new_v4())
     }
@@ -25,6 +33,7 @@ impl McUuid {
     /// (`UUID.nameUUIDFromBytes(("OfflinePlayer:" + username).getBytes(UTF_8))`).
     ///
     /// Implements RFC 4122 §4.3 name-based MD5 (v3) UUID formatting.
+    #[must_use]
     pub fn offline_player(username: &str) -> Self {
         let mut hasher = Md5::new();
         hasher.update(b"OfflinePlayer:");
@@ -36,22 +45,46 @@ impl McUuid {
         Self(::uuid::Uuid::from_bytes(bytes))
     }
 
+    /// Returns a reference to the inner [`Uuid`].
+    #[must_use]
     pub const fn as_uuid(&self) -> &::uuid::Uuid {
         &self.0
     }
 
+    /// Unwraps and returns the inner [`Uuid`].
+    #[must_use]
     pub const fn into_uuid(self) -> ::uuid::Uuid {
         self.0
     }
 
     /// Formats the UUID as a 32-character lowercase undashed hex string.
+    #[must_use]
     pub fn to_undashed(&self) -> String {
         self.0.simple().to_string()
     }
 
     /// Formats the UUID as a 36-character lowercase hyphenated string.
+    #[must_use]
     pub fn to_hyphenated(&self) -> String {
         self.0.hyphenated().to_string()
+    }
+}
+
+impl AsRef<::uuid::Uuid> for McUuid {
+    fn as_ref(&self) -> &::uuid::Uuid {
+        &self.0
+    }
+}
+
+impl PartialEq<::uuid::Uuid> for McUuid {
+    fn eq(&self, other: &::uuid::Uuid) -> bool {
+        self.0 == *other
+    }
+}
+
+impl PartialEq<McUuid> for ::uuid::Uuid {
+    fn eq(&self, other: &McUuid) -> bool {
+        *self == other.0
     }
 }
 

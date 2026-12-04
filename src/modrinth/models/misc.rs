@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 /// Global Modrinth instance statistics returned by `GET /v2/statistics`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct Statistics {
     pub projects: u64,
     pub versions: u64,
@@ -12,7 +12,7 @@ pub struct Statistics {
 }
 
 /// Forge update checker JSON returned by `GET /updates/{id|slug}/forge_updates.json`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct ForgeUpdates {
     #[serde(default)]
     pub homepage: Option<String>,

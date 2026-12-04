@@ -24,13 +24,14 @@ pub struct ContentImage {
 impl ContentImage {
     /// Resolves `self.url` (which is typically a relative path like `"/v2/images/..."`)
     /// against `base_url` (e.g. [`crate::mojang::DEFAULT_LAUNCHER_CONTENT_URL`]).
+    #[must_use]
     pub fn resolved_url(&self, base_url: &str) -> Option<Url> {
         Url::parse(base_url).ok()?.join(&self.url).ok()
     }
 }
 
 /// Index returned by `GET /v2/javaPatchNotes.json`.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct JavaPatchNotes {
     #[serde(default)]
@@ -40,7 +41,7 @@ pub struct JavaPatchNotes {
 }
 
 /// Summary entry inside [`JavaPatchNotes`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct JavaPatchNoteSummary {
     pub id: String,
@@ -60,7 +61,7 @@ pub struct JavaPatchNoteSummary {
 }
 
 /// Full HTML patch-note detail fetched from `/v2/{contentPath}`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct JavaPatchNoteDetail {
     pub id: String,
@@ -78,7 +79,7 @@ pub struct JavaPatchNoteDetail {
 }
 
 /// News feed returned by `GET /v2/news.json`.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherNews {
     #[serde(default)]
@@ -88,7 +89,7 @@ pub struct LauncherNews {
 }
 
 /// Individual news card inside [`LauncherNews`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherNewsEntry {
     pub id: String,

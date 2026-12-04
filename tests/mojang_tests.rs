@@ -163,7 +163,7 @@ async fn microsoft_to_minecraft_login_chain_and_xsts_errors() {
     };
 
     let session = client
-        .login_full_from_ms_token(&ms_tok.access_token, true)
+        .login_full_from_ms_token(&ms_tok.access_token)
         .await
         .unwrap();
     assert_eq!(session.minecraft.access_token, "mc-jwt-token");
@@ -175,6 +175,10 @@ async fn microsoft_to_minecraft_login_chain_and_xsts_errors() {
     assert_eq!(prof.skins[0].alias.as_deref(), Some("STEVE"));
 
     let err1 = client.authorize_xsts("xbl-no-xbox").await.unwrap_err();
+    assert_eq!(
+        err1.xsts_error().map(|e| e.kind),
+        Some(XstsErrorKind::NoXboxAccount)
+    );
     assert!(matches!(
         err1,
         Error::XstsRejected(e) if e.kind == XstsErrorKind::NoXboxAccount
@@ -218,6 +222,23 @@ async fn mojang_public_and_authenticated_services() {
         move |_| MockResponse::json(200, &json!({ "id": uuid.to_undashed(), "name": "Steve" })),
     );
 
+    mock.on_route(
+        Some("GET".into()),
+        format!(
+            "/session/minecraft/profile/{}?unsigned=true",
+            uuid.to_undashed()
+        ),
+        move |_| {
+            MockResponse::json(
+                200,
+                &json!({
+                    "id": uuid.to_undashed(),
+                    "name": "Steve",
+                    "properties": []
+                }),
+            )
+        },
+    );
     mock.on_route(
         Some("GET".into()),
         format!("/session/minecraft/profile/{}?unsigned=false", uuid.to_undashed()),
@@ -287,7 +308,9 @@ async fn mojang_public_and_authenticated_services() {
     let reverse_entry = client.username_by_uuid(uuid).await.unwrap().unwrap();
     assert_eq!(reverse_entry.name, "Steve");
 
-    let session_prof = client.profile(uuid, false).await.unwrap().unwrap();
+    let session_prof = client.signed_profile(uuid).await.unwrap().unwrap();
+    let unsigned_prof = client.profile(uuid).await.unwrap().unwrap();
+    assert!(unsigned_prof.properties.is_empty());
     let decoded = session_prof.decode_textures().unwrap();
     assert_eq!(
         decoded.textures[&TextureType::Skin]
@@ -485,7 +508,7 @@ async fn login_full_handles_new_account_404_profile_and_redacts_debug() {
 
     let client = MojangClient::new().unwrap().with_base_url(mock.base_url());
     let session = client
-        .login_full_from_ms_token("ms-tok", false)
+        .login_full_from_ms_token_unchecked("ms-tok")
         .await
         .unwrap();
     assert!(session.profile.is_none());
@@ -568,12 +591,21 @@ async fn pkce_rfc7636_vector_and_auto_chunked_uuids_by_usernames() {
     ));
 
     let mocked = MojangClient::new().unwrap().with_base_url(mock.base_url());
-    assert!(mocked.uuids_by_usernames(&[]).await.unwrap().is_empty());
+    assert!(
+        mocked
+            .uuids_by_usernames(&[] as &[&str])
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(mock.recorded_requests().is_empty());
 
-    let names = [
+    let names: Vec<String> = [
         "n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9", "n10", "n11",
-    ];
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect();
     let entries = mocked.uuids_by_usernames(&names).await.unwrap();
     assert_eq!(entries.len(), 3);
     let recorded = mock.recorded_requests();
@@ -792,13 +824,14 @@ async fn mojang_skin_variant_aliases_typed_attributes_blocklist_and_base64_error
     assert!(attrs.ban_status.banned_scopes.is_empty());
 
     let updated = authed
-        .update_player_attributes(&UpdatePlayerAttributesRequest {
-            profanity_filter_preferences: Some(ProfanityFilterPreferences {
-                profanity_filter_on: Some(false),
-                ..Default::default()
-            }),
-            ..Default::default()
-        })
+        .update_player_attributes(
+            &UpdatePlayerAttributesRequest::new().profanity_filter_preferences(
+                ProfanityFilterPreferences {
+                    profanity_filter_on: Some(false),
+                    ..Default::default()
+                },
+            ),
+        )
         .await
         .unwrap();
     assert_eq!(

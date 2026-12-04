@@ -6,8 +6,10 @@ mod files;
 mod fingerprints;
 mod games;
 mod minecraft;
+/// Data models for CurseForge games, categories, mods, files, fingerprints, and search queries.
 pub mod models;
 mod mods;
+/// CurseForge Murmur2 file fingerprint hashing utilities.
 pub mod murmur2;
 
 pub use murmur2::{fingerprint, fingerprint_file, fingerprint_reader};
@@ -22,6 +24,7 @@ use crate::http::HttpClient;
 use crate::mirror::Mirror;
 use crate::util::{impl_redacted_debug, trim_trailing_slash};
 
+/// Default CurseForge Core API base URL.
 pub const DEFAULT_BASE_URL: &str = "https://api.curseforge.com";
 const API_KEY_HEADER: &str = "x-api-key";
 
@@ -47,9 +50,8 @@ impl_redacted_debug!(CurseForgeClient {
 
 impl CurseForgeClient {
     /// Creates a new [`CurseForgeClient`] authenticated with `api_key`.
-    pub fn new(api_key: impl Into<String>) -> Result<Self> {
-        let key = api_key.into();
-        Self::from_http(HttpClient::new()?, Some(&key))
+    pub fn new(api_key: impl AsRef<str>) -> Result<Self> {
+        Self::from_http(HttpClient::new()?, Some(api_key.as_ref()))
     }
 
     /// Creates a keyless [`CurseForgeClient`] configured with `mirror` (e.g. `Mirror::Mcim`).
@@ -93,15 +95,20 @@ impl CurseForgeClient {
     ///
     /// Any configured `api_key` will be sent directly to this `base_url` (never to
     /// [`Mirror`]-rewritten candidates).
+    #[must_use]
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = trim_trailing_slash(base_url);
         self
     }
 
+    /// Returns the configured CurseForge API base URL.
+    #[must_use]
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
 
+    /// Returns a reference to the underlying shared [`HttpClient`].
+    #[must_use]
     pub fn http(&self) -> &HttpClient {
         &self.http
     }

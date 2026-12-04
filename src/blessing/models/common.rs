@@ -10,7 +10,7 @@ pub(crate) struct BlessingEnvelope<T> {
 }
 
 /// Laravel-style paginated list returned by Blessing Skin list endpoints.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct PaginatedList<T> {
     #[serde(default)]
     pub current_page: u32,

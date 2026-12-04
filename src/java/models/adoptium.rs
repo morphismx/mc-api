@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 /// Available Java LTS and feature releases returned by `/v3/info/available_releases`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct AdoptiumAvailableReleases {
     pub available_lts_releases: Vec<u32>,
     pub available_releases: Vec<u32>,
@@ -23,6 +23,8 @@ pub enum AdoptiumReleaseType {
 }
 
 impl AdoptiumReleaseType {
+    /// Returns the lowercase Adoptium query path segment (`"ga"` or `"ea"`).
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             AdoptiumReleaseType::Ga => "ga",
@@ -31,7 +33,7 @@ impl AdoptiumReleaseType {
     }
 }
 
-/// Package image type (`jdk` or `jre`).
+/// Package image type (e.g. `jdk`, `jre`, `debugimage`, `staticlibs`, `sources`, `testimage`).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -46,7 +48,8 @@ pub enum AdoptiumImageType {
 }
 
 /// Fluent query builder for Adoptium asset endpoints.
-#[derive(Clone, Debug, Default, Serialize)]
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, Serialize, Eq, PartialEq)]
 pub struct AdoptiumAssetQuery {
     pub os: Option<String>,
     pub architecture: Option<String>,
@@ -57,39 +60,49 @@ pub struct AdoptiumAssetQuery {
 }
 
 impl AdoptiumAssetQuery {
+    /// Creates an empty [`AdoptiumAssetQuery`].
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Filters by OS (e.g. `"windows"`, `"linux"`, `"mac"`).
+    #[must_use]
     pub fn os(mut self, os: impl Into<String>) -> Self {
         self.os = Some(os.into());
         self
     }
 
     /// Filters by CPU architecture (e.g. `"x64"`, `"aarch64"`).
+    #[must_use]
     pub fn architecture(mut self, arch: impl Into<String>) -> Self {
         self.architecture = Some(arch.into());
         self
     }
 
+    /// Filters by package image type (e.g. JDK or JRE).
+    #[must_use]
     pub fn image_type(mut self, image_type: AdoptiumImageType) -> Self {
         self.image_type = Some(image_type);
         self
     }
 
     /// Filters by vendor (defaults on server to `"eclipse"`).
+    #[must_use]
     pub fn vendor(mut self, vendor: impl Into<String>) -> Self {
         self.vendor = Some(vendor.into());
         self
     }
 
     /// Sets the zero-based page index.
+    #[must_use]
     pub fn page(mut self, page: u32) -> Self {
         self.page = Some(page);
         self
     }
 
+    /// Sets the maximum number of results per page.
+    #[must_use]
     pub fn page_size(mut self, page_size: u32) -> Self {
         self.page_size = Some(page_size);
         self
@@ -97,7 +110,7 @@ impl AdoptiumAssetQuery {
 }
 
 /// Latest asset item returned by `/v3/assets/latest/{feature_version}/hotspot`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct AdoptiumBinaryAsset {
     pub binary: AdoptiumBinary,
     pub release_name: String,
@@ -107,7 +120,7 @@ pub struct AdoptiumBinaryAsset {
 }
 
 /// Full release entry returned by `/v3/assets/feature_releases/{feature_version}/{release_type}`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct AdoptiumRelease {
     pub id: String,
     pub release_name: String,
@@ -121,7 +134,7 @@ pub struct AdoptiumRelease {
 }
 
 /// Binary metadata inside an Adoptium release or latest asset.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct AdoptiumBinary {
     pub architecture: String,
     pub os: String,
@@ -135,7 +148,7 @@ pub struct AdoptiumBinary {
 }
 
 /// Downloadable archive descriptor inside [`AdoptiumBinary`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct AdoptiumPackage {
     pub checksum: String,
     pub link: Url,
@@ -144,7 +157,7 @@ pub struct AdoptiumPackage {
 }
 
 /// Parsed OpenJDK version details returned by Adoptium.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct AdoptiumVersionData {
     pub major: u32,
     #[serde(default)]

@@ -18,6 +18,7 @@ pub enum FacetOperator {
 
 impl FacetOperator {
     /// Returns the Modrinth facet operator syntax (`":"`, `"!="`, `">="`, `">"`, `"<="`, `"<"`).
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             FacetOperator::Equals => ":",
@@ -55,6 +56,7 @@ pub enum Facet {
 
 impl Facet {
     /// Formats this facet into Modrinth's `"key:value"` or `"key>=value"` string.
+    #[must_use]
     pub fn to_facet_string(&self) -> String {
         match self {
             Facet::ProjectType(t) => format!("project_type:{}", t.as_str()),
@@ -81,11 +83,14 @@ pub struct FacetBuilder {
 }
 
 impl FacetBuilder {
+    /// Creates an empty [`FacetBuilder`].
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Appends a single required facet (`AND` group of size 1).
+    #[must_use]
     #[allow(clippy::needless_pass_by_value)]
     pub fn and(mut self, facet: Facet) -> Self {
         self.groups.push(vec![facet.to_facet_string()]);
@@ -93,6 +98,7 @@ impl FacetBuilder {
     }
 
     /// Appends an `OR` group of facets (`AND`ed with existing groups).
+    #[must_use]
     pub fn or_group(mut self, facets: impl IntoIterator<Item = Facet>) -> Self {
         let items: Vec<String> = facets.into_iter().map(|f| f.to_facet_string()).collect();
         if !items.is_empty() {
@@ -101,11 +107,14 @@ impl FacetBuilder {
         self
     }
 
+    /// Returns `true` if no facet groups have been added.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty()
     }
 
     /// Serializes the CNF facet matrix as the JSON string expected by `/v2/search`.
+    #[must_use]
     pub fn to_json_string(&self) -> String {
         serde_json::to_string(&self.groups).unwrap_or_else(|_| "[]".to_string())
     }
@@ -135,7 +144,8 @@ fn serialize_facets<S: serde::Serializer>(
 }
 
 /// Fluent query builder for `GET /v2/search`.
-#[derive(Clone, Debug, Default, Serialize)]
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, Serialize, Eq, PartialEq)]
 pub struct SearchQuery {
     pub query: Option<String>,
     #[serde(serialize_with = "serialize_facets")]
@@ -146,31 +156,42 @@ pub struct SearchQuery {
 }
 
 impl SearchQuery {
+    /// Creates an empty [`SearchQuery`].
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Sets the full-text search query string.
+    #[must_use]
     pub fn query(mut self, query: impl Into<String>) -> Self {
         self.query = Some(query.into());
         self
     }
 
+    /// Sets the CNF facet filter matrix.
+    #[must_use]
     pub fn facets(mut self, facets: FacetBuilder) -> Self {
         self.facets = Some(facets);
         self
     }
 
+    /// Sets the result sort order (`relevance`, `downloads`, `follows`, `newest`, `updated`).
+    #[must_use]
     pub fn index(mut self, index: SearchIndex) -> Self {
         self.index = Some(index);
         self
     }
 
+    /// Sets the zero-based pagination offset.
+    #[must_use]
     pub fn offset(mut self, offset: u32) -> Self {
         self.offset = Some(offset);
         self
     }
 
     /// Sets maximum returned hits (`1..=100`).
+    #[must_use]
     pub fn limit(mut self, limit: u32) -> Self {
         self.limit = Some(limit);
         self
@@ -178,7 +199,7 @@ impl SearchQuery {
 }
 
 /// Response returned by `GET /v2/search`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct SearchResults {
     pub hits: Vec<SearchHit>,
     pub offset: u32,
@@ -187,7 +208,7 @@ pub struct SearchResults {
 }
 
 /// Single project hit inside [`SearchResults`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct SearchHit {
     pub project_id: String,
     pub project_type: ProjectType,

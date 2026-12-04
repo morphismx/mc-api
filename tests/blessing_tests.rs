@@ -3,7 +3,8 @@ mod common;
 use common::{MockResponse, MockServer};
 use mcapi::blessing::BlessingClient;
 use mcapi::blessing::models::{
-    ClosetCategory, CslProfile, SkinlibFilter, SkinlibQuery, TextureModel, UploadTextureRequest,
+    ClosetCategory, ClosetQuery, CslProfile, SkinlibFilter, SkinlibQuery, TextureModel,
+    TextureSlot, UploadTextureRequest,
 };
 use mcapi::{Error, HttpClient};
 use serde_json::json;
@@ -143,6 +144,12 @@ async fn blessing_csl_auth_closet_players_and_upload_endpoints() {
         assert_eq!(body["skin"], 77);
         MockResponse::json(200, &json!({ "code": 0, "message": "ok" }))
     });
+    mock.on_route(Some("DELETE".into()), "/api/players/10/textures", |req| {
+        assert_eq!(req.header("authorization"), Some("Bearer bs-jwt-token"));
+        let body: serde_json::Value = req.json_body().unwrap();
+        assert_eq!(body["type"], json!(["skin", "cape"]));
+        MockResponse::json(200, &json!({ "code": 0, "message": "ok" }))
+    });
 
     let client = BlessingClient::new(mock.base_url()).unwrap();
     assert!(matches!(
@@ -193,25 +200,28 @@ async fn blessing_csl_auth_closet_players_and_upload_endpoints() {
     // Authed operations
     let authed = client.authed(&login.token);
     let uploaded = authed
-        .upload_texture(UploadTextureRequest {
-            name: "My Alex Skin".to_string(),
-            texture_type: TextureModel::Alex,
-            public: true,
-            file_name: "alex.png".to_string(),
-            png_bytes: vec![0x89, b'P', b'N', b'G'],
-        })
+        .upload_texture(UploadTextureRequest::new(
+            "My Alex Skin",
+            TextureModel::Alex,
+            "alex.png",
+            vec![0x89, b'P', b'N', b'G'],
+        ))
         .await
         .unwrap();
     assert_eq!(uploaded.tid, 77);
 
     let closet = authed
-        .closet(Some(ClosetCategory::Skin), None, None)
+        .closet(&ClosetQuery::new().category(ClosetCategory::Skin))
         .await
         .unwrap();
     assert_eq!(closet.data[0].name, "My Alex Skin");
 
     authed
         .set_player_textures(10, Some(77), None)
+        .await
+        .unwrap();
+    authed
+        .clear_player_textures(10, &[TextureSlot::Skin, TextureSlot::Cape])
         .await
         .unwrap();
 

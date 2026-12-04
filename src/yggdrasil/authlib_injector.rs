@@ -1,3 +1,5 @@
+//! Client and metadata models for `authlib-injector` builds.
+
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -7,6 +9,7 @@ use crate::error::Result;
 use crate::http::HttpClient;
 use crate::util::trim_trailing_slash;
 
+/// Default `authlib-injector` download API base URL.
 pub const DEFAULT_BASE_URL: &str = "https://authlib-injector.yushi.moe";
 
 /// Client for the `authlib-injector` download & metadata API (`https://authlib-injector.yushi.moe`).
@@ -17,10 +20,13 @@ pub struct AuthlibInjectorClient {
 }
 
 impl AuthlibInjectorClient {
+    /// Creates a new [`AuthlibInjectorClient`] with default [`HttpClient`] settings.
     pub fn new() -> Result<Self> {
         Ok(Self::from_http(HttpClient::new()?))
     }
 
+    /// Creates a new [`AuthlibInjectorClient`] sharing an existing [`HttpClient`].
+    #[must_use]
     pub const fn from_http(http: HttpClient) -> Self {
         Self {
             http,
@@ -29,11 +35,14 @@ impl AuthlibInjectorClient {
     }
 
     /// Overrides the API base URL (for mock servers or custom mirrors).
+    #[must_use]
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = Some(trim_trailing_slash(base_url));
         self
     }
 
+    /// Returns a reference to the underlying shared [`HttpClient`].
+    #[must_use]
     pub fn http(&self) -> &HttpClient {
         &self.http
     }

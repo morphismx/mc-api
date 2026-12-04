@@ -10,7 +10,7 @@ pub(crate) struct DataEnvelope<T> {
 }
 
 /// Paginated CurseForge `{ "data": Vec<T>, "pagination": Pagination }` response envelope.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct PaginatedData<T> {
     pub data: Vec<T>,
     pub pagination: Pagination,

@@ -35,23 +35,27 @@ impl MojangClient {
     ///
     /// Automatically chunks requests into batches of 10 (Mojang's per-request limit);
     /// empty slices return `Ok(vec![])` without issuing any HTTP request.
-    pub async fn uuids_by_usernames(&self, usernames: &[&str]) -> Result<Vec<NameUuidEntry>> {
+    pub async fn uuids_by_usernames(
+        &self,
+        usernames: &[impl AsRef<str>],
+    ) -> Result<Vec<NameUuidEntry>> {
         if usernames.is_empty() {
             return Ok(Vec::new());
         }
+        let names: Vec<&str> = usernames.iter().map(AsRef::as_ref).collect();
         let url = self.url(
             DEFAULT_MINECRAFT_SERVICES_URL,
             "/minecraft/profile/lookup/bulk/byname",
         );
-        if usernames.len() <= 10 {
+        if names.len() <= 10 {
             let resp = self
                 .http
-                .send_direct_idempotent(&url, |client, target| client.post(target).json(usernames))
+                .send_direct_idempotent(&url, |client, target| client.post(target).json(&names))
                 .await?;
             return Ok(resp.json().await?);
         }
-        let mut all = Vec::with_capacity(usernames.len());
-        for chunk in usernames.chunks(10) {
+        let mut all = Vec::with_capacity(names.len());
+        for chunk in names.chunks(10) {
             let resp = self
                 .http
                 .send_direct_idempotent(&url, |client, target| client.post(target).json(chunk))
@@ -62,9 +66,19 @@ impl MojangClient {
         Ok(all)
     }
 
-    /// Fetches a player's session profile (with textures and optional signature) via
-    /// `GET /session/minecraft/profile/{uuid}`.
-    pub async fn profile(&self, uuid: McUuid, unsigned: bool) -> Result<Option<SessionProfile>> {
+    /// Fetches a player's unsigned session profile via
+    /// `GET /session/minecraft/profile/{uuid}?unsigned=true`.
+    pub async fn profile(&self, uuid: McUuid) -> Result<Option<SessionProfile>> {
+        self.profile_inner(uuid, true).await
+    }
+
+    /// Fetches a player's signed session profile (including RSA signature on `textures`) via
+    /// `GET /session/minecraft/profile/{uuid}?unsigned=false`.
+    pub async fn signed_profile(&self, uuid: McUuid) -> Result<Option<SessionProfile>> {
+        self.profile_inner(uuid, false).await
+    }
+
+    async fn profile_inner(&self, uuid: McUuid, unsigned: bool) -> Result<Option<SessionProfile>> {
         let url = self.url(
             DEFAULT_SESSIONSERVER_URL,
             &format!("/session/minecraft/profile/{}", uuid.to_undashed()),

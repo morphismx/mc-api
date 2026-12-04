@@ -63,10 +63,13 @@ Follow these invariants strictly when adding or modifying code:
    - Keep `--no-default-features` compiling cleanly (core `Error`, `McUuid`, and non-HTTP utilities must work without `http`).
    - Keep `full` focused on standard read/auth clients; opt-in features (`modrinth-write`, `curseforge-cdn-fallback`, `yggdrasil-verify`, `stream`, `tracing`) remain excluded from `full`.
 
-5. **Unified Error Handling & Forward Compatibility**
+5. **Unified Error Handling, Re-exports & Forward Compatibility**
    - Return `crate::Result<T>` with `crate::Error`; do not introduce separate top-level error types per module.
-   - Mark evolving upstream API enums and public config/error types `#[non_exhaustive]` where adding fields/variants should remain semver-compatible; keep small closed protocol/domain enums (e.g. `SortOrder`, `TextureState`, `HashAlgorithm`) exhaustive.
+   - Keep `Error` compact (`std::mem::size_of::<Error>() <= 48`, enforced by `clippy::result_large_err`) by boxing large variant payloads (`ApiStatus(Box<ApiStatusError>)`, `XstsRejected(Box<XstsError>)`, `Yggdrasil(Box<YggdrasilError>)`).
+   - Keep internal parser error types (`Xml`, `Base64`) opaque via `Box<dyn std::error::Error + Send + Sync>` without public `From` impls; re-export dependency crates exposed in public signatures (`reqwest`, `url`, `chrono`, `uuid`, `rsa`, `serde_json`) under `crate::reexports` (and `Uuid` under `crate::uuid`).
+   - Mark evolving upstream API enums, `*Query` / `*Request` builders, and public config/error types `#[non_exhaustive]` where adding fields/variants should remain semver-compatible; keep small closed protocol/domain enums (e.g. `SortOrder`, `TextureState`, `HashAlgorithm`) exhaustive.
    - Prefer forward-compatible `Unknown(String)` / `#[serde(other)]` variants for upstream API enums whose value sets evolve independently.
+   - Derive `PartialEq` (and `Eq` when no floats exist) on public domain models, and cover all public client/config/error types with compile-time `Send + Sync` assertions.
 
 6. **URL, Redirect & Input Safety**
    - Always percent-encode untrusted path segments with `crate::util::encode_path_segment`.
@@ -90,22 +93,25 @@ Follow these invariants strictly when adding or modifying code:
    - Single-platform modules rely on the module path as namespace and omit redundant module prefixes on types, methods, and functions (e.g., `bmclapi::{ForgeEntry, OptiFineEntry}`, `OptiFineEntry::download_url`, `blessing::models::{User, Player}`, `curseforge::{fingerprint, fingerprint_reader, fingerprint_file}`).
    - Keep provider prefixes only in multi-provider aggregate modules whose flat re-exports require disambiguation (`loaders::models::{Fabric*, Quilt*, Forge*, NeoForge*, LiteLoader*}`, `java::models::{Mojang*, Adoptium*, Azul*}`).
 
-4. **Consistent Model Suffixes**
-   - Optional filter/pagination structs: `*Query` (`#[derive(Default)]`, `pub` fields, complete fluent setter coverage; avoid `List` or `Params` suffixes — e.g., `VersionsQuery`, `SkinlibQuery`, `ModFilesQuery`).
-   - Mutation/action payloads (including query-encoded writes with required fields): `<Verb><Noun>Request` (e.g., `CreateProjectRequest`, `AddGalleryImageRequest`, `ModifyGalleryImageRequest`) with `::new(<required…>)` and fluent setters for optional fields.
+4. **Consistent Model Suffixes & Complete Builders**
+   - Optional filter/pagination structs: `*Query` (`#[non_exhaustive]`, `#[derive(Default)]`, `pub` fields, complete fluent setter coverage; avoid `List` or `Params` suffixes — e.g., `VersionsQuery`, `SkinlibQuery`, `ModFilesQuery`, `ClosetQuery`).
+   - Mutation/action payloads (including query-encoded writes with required fields): `<Verb><Noun>Request` (`#[non_exhaustive]`, e.g., `CreateProjectRequest`, `AddGalleryImageRequest`, `ModifyGalleryImageRequest`) with `::new(<required…>)` and fluent setters for optional fields.
    - Structured API/auth return types: `*Response` (avoid backend envelope names like `Data` — e.g., `LoginResponse`, `AuthenticateResponse`).
    - Align shared domain model names across modules where shapes match (e.g., `NameUuidEntry` in both `mojang::models` and `yggdrasil::models`, avoiding `Lookup` suffixes).
 
-5. **Consistent Verbs & Constructors**
+5. **Consistent Verbs, Flexible Inputs & No Boolean Traps**
    - Read-only queries use noun/plural-noun names without `get_`, `list_`, or `lookup_` prefixes (`project`, `projects`, `categories`, `mod_info`, `skinlib`, `profiles_by_names`); keep explicit verbs for actions, searches, checks, and mutations (`search`, `search_mods`, `check_*`, `create_*`, `modify_*`, `delete_*`, `upload_*`, `match_*`, `login`, `authenticate`).
    - Reserve `with_*` exclusively for `self -> Self` in-place client modifiers (`with_base_url`). Associated constructors without `self` use constructor names (`new`, `from_http`, `new_with_*`, `keyless`, `discover`, `discover_with_http`).
+   - Accept `&[impl AsRef<str>]` for string slice inputs (instead of `&[&str]`) and `impl AsRef<str>` for borrow-only string arguments (avoiding needless `impl Into<String>` allocations).
+   - Avoid boolean traps and multi-`Option` positional soup: split boolean mode flags into paired methods (`profile` / `signed_profile`, `login_full_from_ms_token` / `login_full_from_ms_token_unchecked`), group 2+ optional flags/filters into `*Query` structs, and use typed enums instead of stringly-typed slices (`&[TextureSlot]`).
+   - Add `#[must_use]` to pure helpers, constructors, and fluent `self -> Self` setters.
    - Pure URL helpers omit `build_` prefixes (`loaders::maven_artifact_url`, `forge_installer_url`, `MojangClient::ms_authorize_url`, `OptiFineEntry::download_url`), and module-level URL helpers are re-exported at the platform module root.
    - Prefer semantic names over leaked Rust trait names (`fingerprint_reader`, not `fingerprint_read_seek`).
 
 ## Code Style & Lints
 
 - Format with `cargo fmt --all`.
-- Keep all Clippy lints configured under `[lints.clippy]` in `Cargo.toml` clean under `-D warnings` (`redundant_clone`, `needless_pass_by_value`, `trivially_copy_pass_by_ref`, `inefficient_to_string`, `manual_let_else`, `uninlined_format_args`, `explicit_iter_loop`, `cloned_instead_of_copied`, `flat_map_option`, `implicit_clone`).
+- Keep all Clippy lints configured under `[lints.clippy]` in `Cargo.toml` clean under `-D warnings` (`redundant_clone`, `needless_pass_by_value`, `trivially_copy_pass_by_ref`, `inefficient_to_string`, `manual_let_else`, `uninlined_format_args`, `explicit_iter_loop`, `cloned_instead_of_copied`, `flat_map_option`, `implicit_clone`, `result_large_err`, `dbg_macro`, `todo`, `unimplemented`).
 - Rustdoc must build warning-free with `RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps`.
 - Respect MSRV `1.88.0`: avoid unstable features or stdlib APIs stabilized after Rust 1.88.
 

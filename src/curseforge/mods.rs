@@ -2,7 +2,8 @@ use serde::Serialize;
 
 use super::CurseForgeClient;
 use super::models::{
-    FeaturedModsRequest, FeaturedModsResponse, Mod, ModSearchQuery, PaginatedData,
+    FeaturedModsRequest, FeaturedModsResponse, Mod, ModDescriptionQuery, ModSearchQuery,
+    PaginatedData,
 };
 use crate::error::Result;
 
@@ -12,13 +13,6 @@ struct ModIdsBody<'a> {
     mod_ids: &'a [u32],
     #[serde(skip_serializing_if = "Option::is_none")]
     filter_pc_only: Option<bool>,
-}
-
-#[derive(Serialize)]
-struct DescriptionQuery {
-    raw: Option<bool>,
-    stripped: Option<bool>,
-    markup: Option<bool>,
 }
 
 impl CurseForgeClient {
@@ -53,18 +47,9 @@ impl CurseForgeClient {
     pub async fn mod_description(
         &self,
         mod_id: u32,
-        raw: Option<bool>,
-        stripped: Option<bool>,
-        markup: Option<bool>,
+        query: &ModDescriptionQuery,
     ) -> Result<String> {
-        self.get_data_query(
-            &format!("/v1/mods/{mod_id}/description"),
-            &DescriptionQuery {
-                raw,
-                stripped,
-                markup,
-            },
-        )
-        .await
+        self.get_data_query(&format!("/v1/mods/{mod_id}/description"), query)
+            .await
     }
 }

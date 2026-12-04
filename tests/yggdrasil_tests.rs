@@ -110,6 +110,25 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
         },
     );
 
+    let tex_for_unsigned = textures_b64.clone();
+    mock.on_route(
+        Some("GET".into()),
+        format!(
+            "/sessionserver/session/minecraft/profile/{}?unsigned=true",
+            profile_uuid.to_undashed()
+        ),
+        move |_| {
+            MockResponse::json(
+                200,
+                &json!({
+                    "id": profile_uuid.to_undashed(),
+                    "name": "Steve",
+                    "properties": [{ "name": "textures", "value": tex_for_unsigned }]
+                }),
+            )
+        },
+    );
+
     let tex_for_profile = textures_b64.clone();
     mock.on_route(
         Some("GET".into()),
@@ -166,12 +185,11 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
     ));
 
     let auth = client
-        .authenticate(&AuthenticateRequest::new(
-            "steve@example.com",
-            "secret",
-            Some("client-1".to_string()),
-            true,
-        ))
+        .authenticate(
+            &AuthenticateRequest::new("steve@example.com", "secret")
+                .client_token("client-1")
+                .request_user(true),
+        )
         .await
         .unwrap();
     assert_eq!(auth.client_token, "client-1");
@@ -182,31 +200,21 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
     assert!(dbg.contains("[REDACTED]"));
 
     let err = client
-        .authenticate(&AuthenticateRequest::new(
-            "steve@example.com",
-            "wrong",
-            None,
-            false,
-        ))
+        .authenticate(&AuthenticateRequest::new("steve@example.com", "wrong"))
         .await
         .unwrap_err();
-    assert!(matches!(err, Error::Yggdrasil { .. }));
+    assert!(err.yggdrasil_error().is_some());
+    assert!(matches!(err, Error::Yggdrasil(_)));
 
     assert!(
         client
-            .validate(&TokenPairRequest {
-                access_token: "access-1".to_string(),
-                client_token: Some("client-1".to_string()),
-            })
+            .validate(&TokenPairRequest::new("access-1").client_token("client-1"))
             .await
             .unwrap()
     );
     assert!(
         !client
-            .validate(&TokenPairRequest {
-                access_token: "invalid".to_string(),
-                client_token: None,
-            })
+            .validate(&TokenPairRequest::new("invalid"))
             .await
             .unwrap()
     );
@@ -241,16 +249,21 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
     );
 
     let fetched = client
-        .profile(profile_uuid, false)
+        .signed_profile(profile_uuid)
         .await
         .unwrap()
         .expect("profile should exist");
     assert!(fetched.properties[0].signature.is_some());
 
-    let looked_up = client
-        .profiles_by_names(&["Steve", "Nobody"])
+    let unsigned_fetched = client
+        .profile(profile_uuid)
         .await
-        .unwrap();
+        .unwrap()
+        .expect("unsigned profile should exist");
+    assert!(unsigned_fetched.properties[0].signature.is_none());
+
+    let owned_names = vec!["Steve".to_string(), "Nobody".to_string()];
+    let looked_up = client.profiles_by_names(&owned_names).await.unwrap();
     assert_eq!(looked_up.len(), 1);
     assert_eq!(looked_up[0].id, profile_uuid);
 
@@ -260,21 +273,13 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
         .unwrap();
 
     let refreshed = client
-        .refresh(&RefreshRequest {
-            access_token: "access-1".to_string(),
-            client_token: Some("client-1".to_string()),
-            selected_profile: None,
-            request_user: false,
-        })
+        .refresh(&RefreshRequest::new("access-1").client_token("client-1"))
         .await
         .unwrap();
     assert_eq!(refreshed.access_token, "access-2");
 
     client
-        .signout(&SignoutRequest {
-            username: "steve@example.com".to_string(),
-            password: "secret".to_string(),
-        })
+        .signout(&SignoutRequest::new("steve@example.com", "secret"))
         .await
         .unwrap();
 }
@@ -314,7 +319,7 @@ async fn ali_discovery_follows_header_and_metadata_endpoints() {
             .contains("BEGIN PUBLIC KEY")
     );
 
-    let req = AuthenticateRequest::new("user", "super-secret-pw", None, false);
+    let req = AuthenticateRequest::new("user", "super-secret-pw");
     assert!(!format!("{req:?}").contains("super-secret-pw"));
 
     let downgrade_err = YggdrasilClient::discover("ftp://example.com")

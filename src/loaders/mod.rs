@@ -3,6 +3,7 @@
 mod fabric;
 mod forge;
 mod liteloader;
+/// Data models for Fabric, Quilt, Forge, NeoForge, LiteLoader, and Maven metadata.
 pub mod models;
 mod neoforge;
 mod quilt;
@@ -15,15 +16,21 @@ pub use neoforge::neoforge_installer_url;
 use serde::de::DeserializeOwned;
 
 use self::models::MavenMetadata;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::http::HttpClient;
 use crate::util::{encode_path_segment, trim_trailing_slash};
 
+/// Default Fabric Meta API base URL.
 pub const DEFAULT_FABRIC_META_URL: &str = "https://meta.fabricmc.net";
+/// Default Quilt Meta API base URL.
 pub const DEFAULT_QUILT_META_URL: &str = "https://meta.quiltmc.org";
+/// Default Minecraft Forge Maven repository base URL.
 pub const DEFAULT_FORGE_MAVEN_URL: &str = "https://maven.minecraftforge.net";
+/// Default Minecraft Forge files / promotions base URL.
 pub const DEFAULT_FORGE_FILES_URL: &str = "https://files.minecraftforge.net";
+/// Default NeoForge Maven repository base URL.
 pub const DEFAULT_NEOFORGE_MAVEN_URL: &str = "https://maven.neoforged.net/releases";
+/// Default LiteLoader metadata repository base URL.
 pub const DEFAULT_LITELOADER_URL: &str = "https://dl.liteloader.com";
 
 /// Async client for Minecraft mod loader metadata APIs (Fabric, Quilt, Forge, NeoForge,
@@ -35,10 +42,13 @@ pub struct LoadersClient {
 }
 
 impl LoadersClient {
+    /// Creates a new [`LoadersClient`] with default [`HttpClient`] settings.
     pub fn new() -> Result<Self> {
         Ok(Self::from_http(HttpClient::new()?))
     }
 
+    /// Creates a new [`LoadersClient`] sharing an existing [`HttpClient`].
+    #[must_use]
     pub const fn from_http(http: HttpClient) -> Self {
         Self {
             http,
@@ -47,11 +57,14 @@ impl LoadersClient {
     }
 
     /// Points all loader API roots to a custom base URL (primarily for mock tests or proxies).
+    #[must_use]
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = Some(trim_trailing_slash(base_url));
         self
     }
 
+    /// Returns a reference to the underlying shared [`HttpClient`].
+    #[must_use]
     pub fn http(&self) -> &HttpClient {
         &self.http
     }
@@ -66,7 +79,7 @@ impl LoadersClient {
 
     pub(crate) async fn get_maven_metadata(&self, url: &str) -> Result<MavenMetadata> {
         self.http
-            .get_text_parsed(url, |xml| Ok(quick_xml::de::from_str(xml)?))
+            .get_text_parsed(url, |xml| quick_xml::de::from_str(xml).map_err(Error::xml))
             .await
     }
 

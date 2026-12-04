@@ -1,15 +1,8 @@
 use serde::Serialize;
 
-use super::models::{ClosetCategory, ClosetItem, PaginatedList};
+use super::models::{ClosetItem, ClosetQuery, PaginatedList};
 use super::{Authed, NameBody};
 use crate::error::Result;
-
-#[derive(Serialize)]
-struct ClosetQuery<'a> {
-    category: Option<ClosetCategory>,
-    q: Option<&'a str>,
-    page: Option<u32>,
-}
 
 #[derive(Serialize)]
 struct TidBody {
@@ -18,14 +11,8 @@ struct TidBody {
 
 impl<'a> Authed<'a> {
     /// Lists textures in the authenticated user's closet via `GET /api/closet`.
-    pub async fn closet(
-        &self,
-        category: Option<ClosetCategory>,
-        q: Option<&str>,
-        page: Option<u32>,
-    ) -> Result<PaginatedList<ClosetItem>> {
-        self.get_envelope_query("/closet", &ClosetQuery { category, q, page })
-            .await
+    pub async fn closet(&self, query: &ClosetQuery) -> Result<PaginatedList<ClosetItem>> {
+        self.get_envelope_query("/closet", query).await
     }
 
     /// Adds a texture from the skin library to the user's closet via `POST /api/closet`.

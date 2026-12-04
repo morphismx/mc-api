@@ -12,7 +12,7 @@ impl ModrinthClient {
     }
 
     /// Batch-fetches users via `GET /v2/users?ids=[...]`.
-    pub async fn users(&self, ids: &[&str]) -> Result<Vec<User>> {
+    pub async fn users(&self, ids: &[impl AsRef<str>]) -> Result<Vec<User>> {
         self.get_by_ids("/users", ids).await
     }
 

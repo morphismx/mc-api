@@ -29,6 +29,7 @@ pub enum SkinVariant {
 
 impl SkinVariant {
     /// Returns the lowercase wire value (`"classic"` or `"slim"`) expected by upload APIs.
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             SkinVariant::Classic => "classic",
@@ -38,7 +39,7 @@ impl SkinVariant {
 }
 
 /// Skin entry attached to [`MinecraftProfile`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SkinInfo {
     pub id: String,
@@ -52,7 +53,7 @@ pub struct SkinInfo {
 }
 
 /// Cape entry attached to [`MinecraftProfile`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct CapeInfo {
     pub id: String,
     pub state: TextureState,
@@ -62,7 +63,7 @@ pub struct CapeInfo {
 }
 
 /// Authenticated player's Minecraft Services profile returned by `GET /minecraft/profile`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MinecraftProfile {
     pub id: McUuid,
@@ -76,7 +77,7 @@ pub struct MinecraftProfile {
 }
 
 /// Entitlements response returned by `GET /entitlements/mcstore`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EntitlementsResponse {
     #[serde(default)]
@@ -89,6 +90,7 @@ pub struct EntitlementsResponse {
 
 impl EntitlementsResponse {
     /// Returns `true` if the entitlements contain Minecraft: Java Edition (`product_minecraft` or `game_minecraft`).
+    #[must_use]
     pub fn owns_minecraft_java(&self) -> bool {
         self.items
             .iter()
@@ -97,7 +99,7 @@ impl EntitlementsResponse {
 }
 
 /// Single item in [`EntitlementsResponse`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct EntitlementItem {
     pub name: String,
     #[serde(default)]
@@ -105,7 +107,7 @@ pub struct EntitlementItem {
 }
 
 /// Name change eligibility metadata returned by `GET /minecraft/profile/namechange`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NameChangeInfo {
     pub changed_at: Option<DateTime<Utc>>,
@@ -126,7 +128,7 @@ pub enum NameAvailabilityStatus {
 }
 
 /// Response returned by `GET /minecraft/profile/name/{name}/available`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct NameAvailability {
     pub status: NameAvailabilityStatus,
 }
@@ -214,6 +216,7 @@ pub struct PlayerAttributes {
 }
 
 /// Payload for updating player attributes via `POST /player/attributes`.
+#[non_exhaustive]
 #[derive(Clone, Debug, Default, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdatePlayerAttributesRequest {
@@ -225,8 +228,37 @@ pub struct UpdatePlayerAttributesRequest {
     pub extra: HashMap<String, serde_json::Value>,
 }
 
+impl UpdatePlayerAttributesRequest {
+    /// Creates an empty [`UpdatePlayerAttributesRequest`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets updated account capability toggles (`privileges`).
+    #[must_use]
+    pub fn privileges(mut self, privileges: PlayerPrivileges) -> Self {
+        self.privileges = Some(privileges);
+        self
+    }
+
+    /// Sets updated chat profanity filter preferences (`profanityFilterPreferences`).
+    #[must_use]
+    pub fn profanity_filter_preferences(mut self, prefs: ProfanityFilterPreferences) -> Self {
+        self.profanity_filter_preferences = Some(prefs);
+        self
+    }
+
+    /// Inserts an arbitrary forward-compatible top-level attribute field.
+    #[must_use]
+    pub fn extra_field(mut self, key: impl Into<String>, value: serde_json::Value) -> Self {
+        self.extra.insert(key.into(), value);
+        self
+    }
+}
+
 /// Player chat signing certificate pair returned by `POST /player/certificates`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerCertificates {
     pub key_pair: KeyPairPem,
@@ -238,7 +270,7 @@ pub struct PlayerCertificates {
 }
 
 /// RSA key pair returned inside [`PlayerCertificates`].
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyPairPem {
     pub private_key: String,

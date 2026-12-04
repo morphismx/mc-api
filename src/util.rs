@@ -179,14 +179,20 @@ macro_rules! define_authed {
         }
 
         impl<'a> Authed<'a> {
+            /// Creates an authenticated view bound to `client` and a credential `token`.
+            #[must_use]
             pub const fn new(client: &'a $client, token: &'a str) -> Self {
                 Self { client, token }
             }
 
+            /// Returns a reference to the underlying client.
+            #[must_use]
             pub const fn client(&self) -> &'a $client {
                 self.client
             }
 
+            /// Returns the credential token bound to this view.
+            #[must_use]
             pub const fn token(&self) -> &'a str {
                 self.token
             }

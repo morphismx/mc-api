@@ -95,3 +95,66 @@ fn unified_mcapi_and_feature_modules() {
         }
     }
 }
+
+#[test]
+fn public_types_are_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    assert_send_sync::<mcapi::Error>();
+    assert_send_sync::<mcapi::McUuid>();
+
+    #[cfg(feature = "http")]
+    {
+        assert_send_sync::<mcapi::HttpClient>();
+        assert_send_sync::<mcapi::HttpClientBuilder>();
+        assert_send_sync::<mcapi::McApi>();
+        assert_send_sync::<mcapi::McApiBuilder>();
+        assert_send_sync::<mcapi::Mirror>();
+        assert_send_sync::<mcapi::RewriteRule>();
+        assert_send_sync::<mcapi::ResiliencePolicy>();
+        assert_send_sync::<mcapi::ApiStatusError>();
+    }
+    #[cfg(feature = "mojang")]
+    {
+        assert_send_sync::<mcapi::mojang::MojangClient>();
+        assert_send_sync::<mcapi::mojang::Authed<'_>>();
+        assert_send_sync::<mcapi::mojang::XstsError>();
+        assert_send_sync::<mcapi::mojang::XstsErrorKind>();
+    }
+    #[cfg(feature = "modrinth")]
+    {
+        assert_send_sync::<mcapi::modrinth::ModrinthClient>();
+        assert_send_sync::<mcapi::modrinth::Authed<'_>>();
+    }
+    #[cfg(feature = "curseforge")]
+    {
+        assert_send_sync::<mcapi::curseforge::CurseForgeClient>();
+    }
+    #[cfg(feature = "yggdrasil")]
+    {
+        assert_send_sync::<mcapi::yggdrasil::YggdrasilClient>();
+        assert_send_sync::<mcapi::yggdrasil::Authed<'_>>();
+        assert_send_sync::<mcapi::YggdrasilError>();
+    }
+    #[cfg(feature = "yggdrasil-authlib")]
+    {
+        assert_send_sync::<mcapi::yggdrasil::authlib_injector::AuthlibInjectorClient>();
+    }
+    #[cfg(feature = "blessing")]
+    {
+        assert_send_sync::<mcapi::blessing::BlessingClient>();
+        assert_send_sync::<mcapi::blessing::Authed<'_>>();
+    }
+    #[cfg(feature = "loaders")]
+    {
+        assert_send_sync::<mcapi::loaders::LoadersClient>();
+    }
+    #[cfg(feature = "bmclapi")]
+    {
+        assert_send_sync::<mcapi::bmclapi::BmclapiClient>();
+    }
+    #[cfg(feature = "java")]
+    {
+        assert_send_sync::<mcapi::java::JavaClient>();
+    }
+}

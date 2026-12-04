@@ -7,7 +7,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::{McUuid, Result};
+use crate::{Error, McUuid, Result};
 
 /// Key-value property attached to a Minecraft profile, optionally RSA-signed.
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
@@ -42,6 +42,7 @@ pub enum TextureType {
 
 impl TextureType {
     /// Returns the lowercase URL path segment (`"skin"` or `"cape"`).
+    #[must_use]
     pub const fn as_path_segment(self) -> &'static str {
         match self {
             TextureType::Skin => "skin",
@@ -69,7 +70,7 @@ pub struct TextureMetadata {
 
 /// Decodes a Base64-encoded `textures` [`ProfileProperty`] value into [`TexturesPayload`].
 pub fn decode_textures_value(value: &str) -> Result<TexturesPayload> {
-    let decoded = STANDARD.decode(value.as_bytes())?;
+    let decoded = STANDARD.decode(value.as_bytes()).map_err(Error::base64)?;
     Ok(serde_json::from_slice(&decoded)?)
 }
 

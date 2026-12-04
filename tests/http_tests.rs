@@ -1,7 +1,9 @@
 mod common;
 
 use common::{MockResponse, MockServer};
-use mcapi::{Error, HttpClient, McApi, McUuid, Mirror, ResiliencePolicy, RewriteRule};
+use mcapi::{
+    ApiStatusError, Error, HttpClient, McApi, McUuid, Mirror, ResiliencePolicy, RewriteRule,
+};
 
 #[test]
 fn mc_uuid_roundtrip_and_offline_player() {
@@ -25,6 +27,11 @@ fn mc_uuid_roundtrip_and_offline_player() {
         offline.to_hyphenated(),
         "b50ad385-829d-3141-a216-7e7d7539ba7f"
     );
+
+    let raw_uuid: mcapi::uuid::Uuid = *offline.as_ref();
+    assert_eq!(offline, raw_uuid);
+    assert_eq!(raw_uuid, offline);
+    let _reexport_uuid: mcapi::reexports::uuid::Uuid = raw_uuid;
 }
 
 #[test]
@@ -163,20 +170,26 @@ fn mcapi_builder_configures_http_client_and_reqwest_client() {
     assert_eq!(api.http().user_agent(), "mcapi-builder-test/1.0");
     assert_eq!(api.http().mirror(), &Mirror::China);
     assert!(api.http().resilience().fallback_to_official);
-    let _raw: &reqwest::Client = api.http().reqwest_client();
+    let _raw: &mcapi::reexports::reqwest::Client = api.http().reqwest_client();
+    let _parsed: mcapi::reexports::url::Url =
+        mcapi::reexports::url::Url::parse("https://api.modrinth.com").unwrap();
+    let _val: mcapi::reexports::serde_json::Value = mcapi::reexports::serde_json::Value::Null;
 }
 
 #[test]
 fn error_status_code_and_helpers() {
-    let not_found = Error::ApiStatus {
-        status: 404,
-        url: "https://api.modrinth.com/v2/project/missing".to_string(),
-        message: "Not Found".to_string(),
-        body: String::new(),
-    };
+    assert!(std::mem::size_of::<Error>() <= 48);
+
+    let not_found = Error::ApiStatus(Box::new(ApiStatusError::new(
+        404,
+        "https://api.modrinth.com/v2/project/missing",
+        "Not Found",
+        "",
+    )));
     assert_eq!(not_found.status_code(), Some(404));
     assert!(not_found.is_not_found());
     assert!(!not_found.is_rate_limited());
+    assert_eq!(not_found.api_status_error().map(|e| e.status), Some(404));
 
     let rate = Error::RateLimitExceeded {
         retry_after_secs: Some(30),
