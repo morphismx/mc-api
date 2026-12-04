@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// Parsed `maven-metadata.xml` from Forge or NeoForge Maven repositories per
 /// <https://maven.apache.org/ref/current/maven-repository-metadata/repository-metadata.html>.
@@ -16,6 +16,27 @@ pub struct MavenMetadata {
 }
 
 impl MavenMetadata {
+    /// Parses a `maven-metadata.xml` document into [`MavenMetadata`].
+    ///
+    /// Strips an optional leading UTF-8 BOM before deserializing.
+    ///
+    /// ```
+    /// use mcapi::loaders::models::MavenMetadata;
+    ///
+    /// let xml = "<metadata><groupId>net.neoforged</groupId><artifactId>neoforge</artifactId><versioning><versions><version>21.1.72</version></versions></versioning></metadata>";
+    /// let meta = MavenMetadata::from_xml(xml)?;
+    /// assert_eq!(meta.versions(), &["21.1.72"]);
+    /// # Ok::<(), mcapi::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Xml`] if `xml` is malformed or does not match the Maven metadata schema.
+    pub fn from_xml(xml: &str) -> Result<Self> {
+        let trimmed = xml.trim_start_matches('\u{feff}');
+        quick_xml::de::from_str(trimmed).map_err(Error::xml)
+    }
+
     /// Returns the list of published versions from `versioning.versions`.
     #[must_use]
     pub fn versions(&self) -> &[String] {

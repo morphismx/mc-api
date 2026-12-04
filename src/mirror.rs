@@ -143,6 +143,15 @@ const MCIM_RULES: &[(&str, &str)] = &[
 impl Mirror {
     /// Rewrites `url` according to this mirror configuration, returning the original URL
     /// if no rule matches.
+    ///
+    /// ```
+    /// use mcapi::Mirror;
+    ///
+    /// assert_eq!(
+    ///     Mirror::Bmclapi.rewrite_url("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"),
+    ///     "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json"
+    /// );
+    /// ```
     #[must_use]
     pub fn rewrite_url(&self, url: &str) -> String {
         let mut first = None;

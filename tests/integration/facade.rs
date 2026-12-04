@@ -129,6 +129,7 @@ fn public_types_are_send_and_sync() {
     #[cfg(feature = "curseforge")]
     {
         assert_send_sync::<mcapi::curseforge::CurseForgeClient>();
+        assert_send_sync::<mcapi::curseforge::murmur2::Murmur2Hasher>();
     }
     #[cfg(feature = "yggdrasil")]
     {

@@ -26,7 +26,7 @@ pub mod mirror;
 #[cfg_attr(docsrs, doc(cfg(feature = "profile")))]
 pub mod profile;
 #[cfg(all(test, feature = "http"))]
-#[path = "../tests/common/mod.rs"]
+#[path = "../tests/integration/common.rs"]
 pub(crate) mod test_common;
 #[cfg(feature = "http")]
 pub(crate) mod util;

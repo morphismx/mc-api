@@ -7,7 +7,7 @@ Engineering guide for AI coding agents and maintainers working on `mcapi`.
 - **Crate**: `mcapi` — unified, clean-room async Rust client for the Minecraft HTTP API ecosystem.
 - **Edition / MSRV**: Rust **2024** edition, MSRV **1.88.0** (enforced in CI).
 - **License**: Dual-licensed `MIT OR Apache-2.0`.
-- **Testing Model**: 100% offline, deterministic integration tests powered by `tests/common/mod.rs::MockServer`. Never make live network calls in `cargo test`.
+- **Testing Model**: 100% offline, deterministic integration tests powered by `tests/integration/common.rs::MockServer`. Never make live network calls in `cargo test`.
 
 ## Repository Layout
 
@@ -29,9 +29,11 @@ src/
 ├── bmclapi/          # BMCLAPI proprietary Forge/NeoForge/LiteLoader/OptiFine endpoints
 └── java/             # Mojang Java Runtimes, Adoptium Temurin v3, Azul Zulu Metadata v1
 tests/
-├── common/mod.rs     # In-process HTTP/1.1 MockServer bound to 127.0.0.1:0
-├── facade_tests.rs   # McApi facade, redaction, and cross-module smoke tests
-└── *_tests.rs        # Feature-gated integration tests (declared via [[test]] in Cargo.toml)
+└── integration/
+    ├── main.rs       # Single integration test crate gating feature submodules
+    ├── common.rs     # In-process HTTP/1.1 MockServer bound to 127.0.0.1:0 + TempFile helper
+    ├── facade.rs     # McApi facade, redaction, and cross-module smoke tests
+    └── *.rs          # Core (uuid, error) and feature-gated module tests
 ```
 
 ## Development Environment (Nix)
@@ -81,7 +83,7 @@ Follow these invariants strictly when adding or modifying code:
 
 1. **Caller-Oriented Names (No Internal Jargon)**
    - Name public types after what callers use them for, not internal layering (`HttpClient`, not `HttpCore` / `Manager` / `Helper`).
-   - Name integration test files after the module or feature under test (`tests/http_tests.rs`, not `core_tests.rs`).
+   - Name integration test submodules after the module or feature under test (`tests/integration/http.rs`, not `core_tests.rs`).
    - Avoid accessor collisions with wrapper types (`HttpClient::reqwest_client()` / `HttpClientBuilder::reqwest_client(...)` instead of `.client()`).
 
 2. **Symmetric Builders**
@@ -117,8 +119,8 @@ Follow these invariants strictly when adding or modifying code:
 
 ## Testing Conventions
 
-- Add offline integration tests using `tests/common/mod.rs::MockServer` (`MockServer::start().await`).
-- Register every feature-gated integration test file under `[[test]]` with `required-features = [...]` in `Cargo.toml`.
+- Add offline integration tests using `tests/integration/common.rs::MockServer` (`MockServer::start().await`).
+- Gate feature-specific submodules in `tests/integration/main.rs` with `#[cfg(feature = "...")]`.
 - When adding authenticated endpoints or credential-bearing models:
   - Assert that `format!("{value:?}")` contains `"[REDACTED]"` and does **not** contain the secret value.
   - Assert that `Authed<'_>` calls bypass configured mirrors and reach the direct host with the expected authorization header.
@@ -142,19 +144,28 @@ cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test
 cargo test --all-features
-cargo check --no-default-features
-cargo check --no-default-features --features "full,tls-native"
-cargo check --no-default-features --features "full,tls-rustls-no-provider"
-cargo check --no-default-features --features "http,tracing,tls-aws-lc"
-cargo test --no-default-features --features "mojang,modrinth,tls-aws-lc"
-cargo test --no-default-features --features "modrinth-write,tls-aws-lc"
-cargo test --no-default-features --features "curseforge,tls-aws-lc"
-cargo test --no-default-features --features "blessing,tls-aws-lc"
-cargo test --no-default-features --features "loaders,tls-aws-lc"
-cargo test --no-default-features --features "bmclapi,tls-aws-lc"
-cargo test --no-default-features --features "java,tls-aws-lc"
-cargo test --no-default-features --features "yggdrasil,tls-aws-lc"
-cargo test --no-default-features --features "yggdrasil-verify,tls-aws-lc"
+cargo test --no-default-features
+RUSTFLAGS="-D warnings" cargo check --no-default-features
+for f in \
+  "profile" \
+  "http,tracing,tls-aws-lc" \
+  "stream,tls-aws-lc" \
+  "mojang,tls-aws-lc" \
+  "modrinth,tls-aws-lc" \
+  "modrinth-write,tls-aws-lc" \
+  "curseforge,tls-aws-lc" \
+  "curseforge-cdn-fallback,tls-aws-lc" \
+  "yggdrasil,tls-aws-lc" \
+  "yggdrasil-authlib,tls-aws-lc" \
+  "yggdrasil-verify,tls-aws-lc" \
+  "blessing,tls-aws-lc" \
+  "loaders,tls-aws-lc" \
+  "bmclapi,tls-aws-lc" \
+  "java,tls-aws-lc" \
+  "full,tls-native" \
+  "full,tls-rustls-no-provider"; do
+  RUSTFLAGS="-D warnings" cargo check --all-targets --no-default-features --features "$f"
+done
 RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps
 ```
 

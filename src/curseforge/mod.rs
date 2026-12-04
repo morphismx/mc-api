@@ -12,7 +12,7 @@ mod mods;
 /// CurseForge Murmur2 file fingerprint hashing utilities.
 pub mod murmur2;
 
-pub use murmur2::{fingerprint, fingerprint_file, fingerprint_reader};
+pub use murmur2::{fingerprint, fingerprint_file, fingerprint_reader, fingerprint_reader_with_len};
 
 use reqwest::header::HeaderValue;
 use serde::Serialize;

@@ -1,38 +1,6 @@
-mod common;
+use mcapi::{HttpClient, McApi, Mirror, ResiliencePolicy, RewriteRule};
 
-use common::{MockResponse, MockServer};
-use mcapi::{
-    ApiStatusError, Error, HttpClient, McApi, McUuid, Mirror, ResiliencePolicy, RewriteRule,
-};
-
-#[test]
-fn mc_uuid_roundtrip_and_offline_player() {
-    let dashed = "069a79f4-44e9-4726-a5be-fca90e38aaf5";
-    let undashed = "069a79f444e94726a5befca90e38aaf5";
-
-    let u1: McUuid = dashed.parse().unwrap();
-    let u2: McUuid = undashed.parse().unwrap();
-    assert_eq!(u1, u2);
-    assert_eq!(u1.to_undashed(), undashed);
-    assert_eq!(u1.to_hyphenated(), dashed);
-
-    let json_val = serde_json::to_string(&u1).unwrap();
-    assert_eq!(json_val, format!("\"{undashed}\""));
-
-    let parsed_dashed: McUuid = serde_json::from_str(&format!("\"{dashed}\"")).unwrap();
-    assert_eq!(parsed_dashed, u1);
-
-    let offline = McUuid::offline_player("Notch");
-    assert_eq!(
-        offline.to_hyphenated(),
-        "b50ad385-829d-3141-a216-7e7d7539ba7f"
-    );
-
-    let raw_uuid: mcapi::uuid::Uuid = *offline.as_ref();
-    assert_eq!(offline, raw_uuid);
-    assert_eq!(raw_uuid, offline);
-    let _reexport_uuid: mcapi::reexports::uuid::Uuid = raw_uuid;
-}
+use crate::common::{MockResponse, MockServer};
 
 #[test]
 fn mirror_rewrites_respect_segment_boundaries() {
@@ -123,6 +91,73 @@ fn mirror_candidate_urls_orders_mirrors_and_deduplicates() {
     assert_eq!(candidates[0], combined.rewrite_url(official));
 }
 
+#[test]
+fn http_client_candidate_urls_respects_fallback_to_official() {
+    let official = "https://cdn.modrinth.com/data/AANobbMI/versions/1/sodium.jar";
+    let mcim = "https://mod.mcimirror.top/data/AANobbMI/versions/1/sodium.jar";
+
+    let official_client = HttpClient::new().unwrap();
+    assert_eq!(official_client.candidate_urls(official), vec![official]);
+
+    // Single mirror without official fallback omits official URL
+    let single_no_fb = HttpClient::builder()
+        .mirror(Mirror::Mcim)
+        .resilience(ResiliencePolicy::new().fallback_to_official(false))
+        .build()
+        .unwrap();
+    assert_eq!(single_no_fb.candidate_urls(official), vec![mcim]);
+
+    // Single mirror with official fallback appends official URL
+    let single_with_fb = HttpClient::builder()
+        .mirror(Mirror::Mcim)
+        .resilience(ResiliencePolicy::new().fallback_to_official(true))
+        .build()
+        .unwrap();
+    assert_eq!(
+        single_with_fb.candidate_urls(official),
+        vec![mcim.to_string(), official.to_string()]
+    );
+
+    // Multi-mirror keeps all mirror candidates when stripping official URL
+    let combined = Mirror::Combined(vec![
+        Mirror::Custom(vec![RewriteRule::new(
+            "https://cdn.modrinth.com",
+            "https://mirror-a.example",
+        )]),
+        Mirror::Mcim,
+    ]);
+    let multi_no_fb = HttpClient::builder()
+        .mirror(combined.clone())
+        .resilience(ResiliencePolicy::new().fallback_to_official(false))
+        .build()
+        .unwrap();
+    assert_eq!(
+        multi_no_fb.candidate_urls(official),
+        vec![
+            "https://mirror-a.example/data/AANobbMI/versions/1/sodium.jar".to_string(),
+            mcim.to_string(),
+        ]
+    );
+
+    let multi_with_fb = HttpClient::builder()
+        .mirror(combined)
+        .resilience(ResiliencePolicy::new().fallback_to_official(true))
+        .build()
+        .unwrap();
+    assert_eq!(
+        multi_with_fb.candidate_urls(official),
+        vec![
+            "https://mirror-a.example/data/AANobbMI/versions/1/sodium.jar".to_string(),
+            mcim.to_string(),
+            official.to_string(),
+        ]
+    );
+
+    // Unmatched URL always keeps the original URL even with fallback_to_official(false)
+    let unmatched = "https://example.com/custom.jar";
+    assert_eq!(single_no_fb.candidate_urls(unmatched), vec![unmatched]);
+}
+
 #[tokio::test]
 async fn stream_routes_through_mirror_and_falls_back_to_official() {
     let mirror_srv = MockServer::start().await;
@@ -131,10 +166,8 @@ async fn stream_routes_through_mirror_and_falls_back_to_official() {
 
     mirror_srv.enqueue(MockResponse::empty(503));
     let payload_clone = payload.clone();
-    official_srv.on_get("/libs/example.jar", move |_| MockResponse {
-        status: 200,
-        headers: vec![("Content-Type".into(), "application/octet-stream".into())],
-        body: payload_clone.clone(),
+    official_srv.on_get("/libs/example.jar", move |_| {
+        MockResponse::bytes(200, "application/octet-stream", payload_clone.clone())
     });
 
     let http = HttpClient::builder()
@@ -174,33 +207,4 @@ fn mcapi_builder_configures_http_client_and_reqwest_client() {
     let _parsed: mcapi::reexports::url::Url =
         mcapi::reexports::url::Url::parse("https://api.modrinth.com").unwrap();
     let _val: mcapi::reexports::serde_json::Value = mcapi::reexports::serde_json::Value::Null;
-}
-
-#[test]
-fn error_status_code_and_helpers() {
-    assert!(std::mem::size_of::<Error>() <= 48);
-
-    let not_found = Error::ApiStatus(Box::new(ApiStatusError::new(
-        404,
-        "https://api.modrinth.com/v2/project/missing",
-        "Not Found",
-        "",
-    )));
-    assert_eq!(not_found.status_code(), Some(404));
-    assert!(not_found.is_not_found());
-    assert!(!not_found.is_rate_limited());
-    assert_eq!(not_found.api_status_error().map(|e| e.status), Some(404));
-
-    let rate = Error::RateLimitExceeded {
-        retry_after_secs: Some(30),
-        limit: Some(300),
-        remaining: Some(0),
-    };
-    assert_eq!(rate.status_code(), Some(429));
-    assert!(rate.is_rate_limited());
-    assert!(!rate.is_not_found());
-
-    let invalid = Error::InvalidInput("bad".to_string());
-    assert_eq!(invalid.status_code(), None);
-    assert!(!invalid.is_not_found());
 }

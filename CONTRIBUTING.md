@@ -17,7 +17,9 @@ cd mcapi
 cargo test --all-features
 ```
 
-All tests run completely offline against an in-process HTTP/1.1 mock server (`tests/common/mod.rs::MockServer`).
+All tests run completely offline against an in-process HTTP/1.1 mock server (`tests/integration/common.rs::MockServer`).
+
+> **Note:** `reqwest` honors `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` environment variables by default. If you run tests behind a local proxy, ensure `NO_PROXY` (or `no_proxy`) excludes `127.0.0.1` and `localhost` (e.g., `NO_PROXY=127.0.0.1,localhost cargo test --all-features`).
 
 ## Design Guidelines
 
@@ -48,19 +50,28 @@ cargo test
 cargo test --all-features
 
 # Feature matrix & TLS backend checks
-cargo check --no-default-features
-cargo check --no-default-features --features "full,tls-native"
-cargo check --no-default-features --features "full,tls-rustls-no-provider"
-cargo check --no-default-features --features "http,tracing,tls-aws-lc"
-cargo test --no-default-features --features "mojang,modrinth,tls-aws-lc"
-cargo test --no-default-features --features "modrinth-write,tls-aws-lc"
-cargo test --no-default-features --features "curseforge,tls-aws-lc"
-cargo test --no-default-features --features "blessing,tls-aws-lc"
-cargo test --no-default-features --features "loaders,tls-aws-lc"
-cargo test --no-default-features --features "bmclapi,tls-aws-lc"
-cargo test --no-default-features --features "java,tls-aws-lc"
-cargo test --no-default-features --features "yggdrasil,tls-aws-lc"
-cargo test --no-default-features --features "yggdrasil-verify,tls-aws-lc"
+cargo test --no-default-features
+RUSTFLAGS="-D warnings" cargo check --no-default-features
+for f in \
+  "profile" \
+  "http,tracing,tls-aws-lc" \
+  "stream,tls-aws-lc" \
+  "mojang,tls-aws-lc" \
+  "modrinth,tls-aws-lc" \
+  "modrinth-write,tls-aws-lc" \
+  "curseforge,tls-aws-lc" \
+  "curseforge-cdn-fallback,tls-aws-lc" \
+  "yggdrasil,tls-aws-lc" \
+  "yggdrasil-authlib,tls-aws-lc" \
+  "yggdrasil-verify,tls-aws-lc" \
+  "blessing,tls-aws-lc" \
+  "loaders,tls-aws-lc" \
+  "bmclapi,tls-aws-lc" \
+  "java,tls-aws-lc" \
+  "full,tls-native" \
+  "full,tls-rustls-no-provider"; do
+  RUSTFLAGS="-D warnings" cargo check --all-targets --no-default-features --features "$f"
+done
 
 # Documentation (warnings denied)
 RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps

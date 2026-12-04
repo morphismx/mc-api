@@ -1,36 +1,35 @@
-mod common;
-
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use common::{MockResponse, MockServer};
 use mcapi::yggdrasil::YggdrasilClient;
-#[cfg(feature = "yggdrasil-authlib")]
-use mcapi::yggdrasil::authlib_injector::AuthlibInjectorClient;
 use mcapi::yggdrasil::models::{
     AuthenticateRequest, RefreshRequest, SignoutRequest, SkinModel, TextureType, TokenPairRequest,
 };
 use mcapi::{Error, HttpClient, McUuid};
-#[cfg(feature = "yggdrasil-authlib")]
-use mcapi::{Mirror, RewriteRule};
 use serde_json::json;
 
+use crate::common::{MockResponse, MockServer};
+
+#[test]
+fn rejects_invalid_api_root_and_redacts_auth_request() {
+    let http = HttpClient::new().unwrap();
+    assert!(matches!(
+        YggdrasilClient::from_http(http.clone(), "example.com/yggdrasil"),
+        Err(Error::Url(_))
+    ));
+    assert!(matches!(
+        YggdrasilClient::from_http(http, "ftp://example.com/yggdrasil"),
+        Err(Error::InvalidInput(_))
+    ));
+
+    let req = AuthenticateRequest::new("user", "super-secret-pw");
+    let dbg = format!("{req:?}");
+    assert!(!dbg.contains("super-secret-pw"));
+    assert!(dbg.contains("[REDACTED]"));
+}
+
 #[tokio::test]
-async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
+async fn auth_lifecycle_authenticate_validate_refresh_and_signout() {
     let mock = MockServer::start().await;
     let profile_uuid = McUuid::offline_player("Steve");
-    let textures_b64 = STANDARD.encode(
-        serde_json::to_vec(&json!({
-            "timestamp": 1700000000000_u64,
-            "profileId": profile_uuid.to_undashed(),
-            "profileName": "Steve",
-            "textures": {
-                "SKIN": {
-                    "url": "https://textures.example.com/skin.png",
-                    "metadata": { "model": "slim" }
-                }
-            }
-        }))
-        .unwrap(),
-    );
 
     mock.on_post("/authserver/authenticate", move |req| {
         let body: serde_json::Value = req.json_body().unwrap();
@@ -55,7 +54,6 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
             )
         }
     });
-
     mock.on_post("/authserver/validate", |req| {
         let body: serde_json::Value = req.json_body().unwrap();
         if body["accessToken"] == "access-1" {
@@ -70,7 +68,6 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
             )
         }
     });
-
     mock.on_post("/authserver/refresh", |_| {
         MockResponse::json(
             200,
@@ -80,109 +77,9 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
             }),
         )
     });
-
     mock.on_post("/authserver/signout", |_| MockResponse::empty(204));
 
-    mock.on_route(
-        Some("POST".into()),
-        "/sessionserver/session/minecraft/join",
-        |req| {
-            let body: serde_json::Value = req.json_body().unwrap();
-            assert_eq!(body["accessToken"], "access-1");
-            assert_eq!(body["serverId"], "srv-hash-123");
-            MockResponse::empty(204)
-        },
-    );
-
-    let tex_for_has_joined = textures_b64.clone();
-    mock.on_route(
-        Some("GET".into()),
-        "/sessionserver/session/minecraft/hasJoined?username=Steve&serverId=srv-hash-123",
-        move |_| {
-            MockResponse::json(
-                200,
-                &json!({
-                    "id": profile_uuid.to_undashed(),
-                    "name": "Steve",
-                    "properties": [{ "name": "textures", "value": tex_for_has_joined, "signature": "sig" }]
-                }),
-            )
-        },
-    );
-
-    let tex_for_unsigned = textures_b64.clone();
-    mock.on_route(
-        Some("GET".into()),
-        format!(
-            "/sessionserver/session/minecraft/profile/{}?unsigned=true",
-            profile_uuid.to_undashed()
-        ),
-        move |_| {
-            MockResponse::json(
-                200,
-                &json!({
-                    "id": profile_uuid.to_undashed(),
-                    "name": "Steve",
-                    "properties": [{ "name": "textures", "value": tex_for_unsigned }]
-                }),
-            )
-        },
-    );
-
-    let tex_for_profile = textures_b64.clone();
-    mock.on_route(
-        Some("GET".into()),
-        format!(
-            "/sessionserver/session/minecraft/profile/{}?unsigned=false",
-            profile_uuid.to_undashed()
-        ),
-        move |_| {
-            MockResponse::json(
-                200,
-                &json!({
-                    "id": profile_uuid.to_undashed(),
-                    "name": "Steve",
-                    "properties": [{ "name": "textures", "value": tex_for_profile, "signature": "sig" }]
-                }),
-            )
-        },
-    );
-
-    mock.on_post("/api/profiles/minecraft", move |_| {
-        MockResponse::json(
-            200,
-            &json!([{ "id": profile_uuid.to_undashed(), "name": "Steve" }]),
-        )
-    });
-
-    mock.on_route(
-        Some("PUT".into()),
-        format!("/api/user/profile/{}/skin", profile_uuid.to_undashed()),
-        |req| {
-            assert_eq!(req.header("authorization"), Some("Bearer access-1"));
-            assert!(req.body_text().contains("slim"));
-            MockResponse::empty(204)
-        },
-    );
-
-    mock.on_route(
-        Some("DELETE".into()),
-        format!("/api/user/profile/{}/skin", profile_uuid.to_undashed()),
-        |req| {
-            assert_eq!(req.header("authorization"), Some("Bearer access-1"));
-            MockResponse::empty(204)
-        },
-    );
-
     let client = YggdrasilClient::new(mock.base_url()).unwrap();
-    assert!(matches!(
-        YggdrasilClient::from_http(HttpClient::new().unwrap(), "example.com/yggdrasil"),
-        Err(Error::Url(_))
-    ));
-    assert!(matches!(
-        YggdrasilClient::from_http(HttpClient::new().unwrap(), "ftp://example.com/yggdrasil"),
-        Err(Error::InvalidInput(_))
-    ));
 
     let auth = client
         .authenticate(
@@ -219,7 +116,119 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
             .unwrap()
     );
 
-    let authed = client.authed(&auth.access_token);
+    let refreshed = client
+        .refresh(&RefreshRequest::new("access-1").client_token("client-1"))
+        .await
+        .unwrap();
+    assert_eq!(refreshed.access_token, "access-2");
+
+    client
+        .signout(&SignoutRequest::new("steve@example.com", "secret"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn session_profile_and_authed_texture_endpoints() {
+    let mock = MockServer::start().await;
+    let profile_uuid = McUuid::offline_player("Steve");
+    let textures_b64 = STANDARD.encode(
+        serde_json::to_vec(&json!({
+            "timestamp": 1700000000000_u64,
+            "profileId": profile_uuid.to_undashed(),
+            "profileName": "Steve",
+            "textures": {
+                "SKIN": {
+                    "url": "https://textures.example.com/skin.png",
+                    "metadata": { "model": "slim" }
+                }
+            }
+        }))
+        .unwrap(),
+    );
+
+    mock.on_post("/sessionserver/session/minecraft/join", |req| {
+        let body: serde_json::Value = req.json_body().unwrap();
+        assert_eq!(body["accessToken"], "access-1");
+        assert_eq!(body["serverId"], "srv-hash-123");
+        MockResponse::empty(204)
+    });
+
+    let tex_for_has_joined = textures_b64.clone();
+    mock.on_get(
+        "/sessionserver/session/minecraft/hasJoined?username=Steve&serverId=srv-hash-123",
+        move |_| {
+            MockResponse::json(
+                200,
+                &json!({
+                    "id": profile_uuid.to_undashed(),
+                    "name": "Steve",
+                    "properties": [{ "name": "textures", "value": tex_for_has_joined, "signature": "sig" }]
+                }),
+            )
+        },
+    );
+
+    let tex_for_unsigned = textures_b64.clone();
+    mock.on_get(
+        format!(
+            "/sessionserver/session/minecraft/profile/{}?unsigned=true",
+            profile_uuid.to_undashed()
+        ),
+        move |_| {
+            MockResponse::json(
+                200,
+                &json!({
+                    "id": profile_uuid.to_undashed(),
+                    "name": "Steve",
+                    "properties": [{ "name": "textures", "value": tex_for_unsigned }]
+                }),
+            )
+        },
+    );
+
+    let tex_for_profile = textures_b64;
+    mock.on_get(
+        format!(
+            "/sessionserver/session/minecraft/profile/{}?unsigned=false",
+            profile_uuid.to_undashed()
+        ),
+        move |_| {
+            MockResponse::json(
+                200,
+                &json!({
+                    "id": profile_uuid.to_undashed(),
+                    "name": "Steve",
+                    "properties": [{ "name": "textures", "value": tex_for_profile, "signature": "sig" }]
+                }),
+            )
+        },
+    );
+    mock.on_post("/api/profiles/minecraft", move |_| {
+        MockResponse::json(
+            200,
+            &json!([{ "id": profile_uuid.to_undashed(), "name": "Steve" }]),
+        )
+    });
+    mock.on_put(
+        format!("/api/user/profile/{}/skin", profile_uuid.to_undashed()),
+        |req| {
+            assert_eq!(req.header("authorization"), Some("Bearer access-1"));
+            assert!(req.body_text().contains("slim"));
+            MockResponse::empty(204)
+        },
+    );
+    mock.on_delete(
+        format!("/api/user/profile/{}/skin", profile_uuid.to_undashed()),
+        |req| {
+            assert_eq!(req.header("authorization"), Some("Bearer access-1"));
+            MockResponse::empty(204)
+        },
+    );
+
+    let client = YggdrasilClient::new(mock.base_url()).unwrap();
+    let authed = client.authed("access-1");
+
     authed
         .upload_texture(
             profile_uuid,
@@ -271,21 +280,10 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
         .delete_texture(profile_uuid, TextureType::Skin)
         .await
         .unwrap();
-
-    let refreshed = client
-        .refresh(&RefreshRequest::new("access-1").client_token("client-1"))
-        .await
-        .unwrap();
-    assert_eq!(refreshed.access_token, "access-2");
-
-    client
-        .signout(&SignoutRequest::new("steve@example.com", "secret"))
-        .await
-        .unwrap();
 }
 
 #[tokio::test]
-async fn ali_discovery_follows_header_and_metadata_endpoints() {
+async fn ali_discovery_follows_header_rejects_cycles_and_validates_token() {
     let mock = MockServer::start().await;
     let base = mock.base_url();
 
@@ -318,9 +316,6 @@ async fn ali_discovery_follows_header_and_metadata_endpoints() {
             .signature_public_key
             .contains("BEGIN PUBLIC KEY")
     );
-
-    let req = AuthenticateRequest::new("user", "super-secret-pw");
-    assert!(!format!("{req:?}").contains("super-secret-pw"));
 
     let downgrade_err = YggdrasilClient::discover("ftp://example.com")
         .await
@@ -369,22 +364,21 @@ async fn ali_discovery_follows_header_and_metadata_endpoints() {
 #[cfg(feature = "yggdrasil-authlib")]
 #[tokio::test]
 async fn authlib_injector_client_and_bmclapi_mirror() {
+    use mcapi::yggdrasil::authlib_injector::AuthlibInjectorClient;
+    use mcapi::{Mirror, RewriteRule};
+
     let mock = MockServer::start().await;
-    mock.on_route(
-        Some("GET".into()),
-        "/mirrors/authlib-injector/artifact/latest.json",
-        |_| {
-            MockResponse::json(
-                200,
-                &json!({
-                    "build_number": 52,
-                    "version": "1.2.5",
-                    "download_url": "https://authlib-injector.yushi.moe/artifact/52/authlib-injector-1.2.5.jar",
-                    "checksums": { "sha256": "deadbeef" }
-                }),
-            )
-        },
-    );
+    mock.on_get("/mirrors/authlib-injector/artifact/latest.json", |_| {
+        MockResponse::json(
+            200,
+            &json!({
+                "build_number": 52,
+                "version": "1.2.5",
+                "download_url": "https://authlib-injector.yushi.moe/artifact/52/authlib-injector-1.2.5.jar",
+                "checksums": { "sha256": "deadbeef" }
+            }),
+        )
+    });
 
     let custom_mirror = Mirror::Custom(vec![RewriteRule::new(
         "https://authlib-injector.yushi.moe",

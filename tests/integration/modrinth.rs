@@ -1,18 +1,12 @@
-mod common;
-
-use common::{MockResponse, MockServer};
 use mcapi::modrinth::ModrinthClient;
-#[cfg(feature = "modrinth-write")]
-use mcapi::modrinth::models::{
-    AddGalleryImageRequest, CreateProjectRequest, CreateVersionRequest, ModifyGalleryImageRequest,
-    RequestedStatus, ScheduleProjectRequest, ScheduleVersionRequest, UploadFile, VersionStatus,
-};
 use mcapi::modrinth::models::{
     Facet, FacetBuilder, FacetOperator, HashAlgorithm, LatestVersionsRequest, ModeratorMessage,
     Project, ProjectType, SearchIndex, SearchQuery, SideSupport, VersionType, VersionsQuery,
 };
 use mcapi::{Error, HttpClient, Mirror, ResiliencePolicy, RewriteRule};
 use serde_json::json;
+
+use crate::common::{MockResponse, MockServer};
 
 fn sample_project_json(id: &str, slug: &str) -> serde_json::Value {
     json!({
@@ -83,8 +77,110 @@ fn facet_builder_produces_valid_cnf_json() {
     );
 }
 
+#[test]
+fn forward_compatible_unknown_string_enums_deserialize() {
+    let pt: ProjectType = serde_json::from_value(json!("future_kind")).unwrap();
+    assert_eq!(pt, ProjectType::Unknown);
+    let ss: SideSupport = serde_json::from_value(json!("client_only_new")).unwrap();
+    assert_eq!(ss, SideSupport::Unknown);
+    let vt: VersionType = serde_json::from_value(json!("nightly")).unwrap();
+    assert_eq!(vt, VersionType::Unknown);
+}
+
+#[test]
+fn models_query_and_request_serialization() {
+    let mut proj_json = sample_project_json("MODMSG01", "mod-msg");
+    proj_json["moderator_message"] = json!({
+        "message": "Approved after review",
+        "body": "Everything looks good"
+    });
+    let proj: Project = serde_json::from_value(proj_json).unwrap();
+    assert_eq!(
+        proj.moderator_message,
+        Some(ModeratorMessage {
+            message: "Approved after review".to_string(),
+            body: Some("Everything looks good".to_string()),
+        })
+    );
+
+    let v_query = VersionsQuery::new()
+        .loaders(["fabric"])
+        .game_versions(["1.20.1"])
+        .featured(true);
+    let q_val = serde_json::to_value(&v_query).unwrap();
+    assert_eq!(q_val["loaders"], "[\"fabric\"]");
+    assert_eq!(q_val["game_versions"], "[\"1.20.1\"]");
+    assert_eq!(q_val["featured"], true);
+
+    #[cfg(feature = "modrinth-write")]
+    {
+        use mcapi::modrinth::models::{
+            AddGalleryImageRequest, ModifyGalleryImageRequest, RequestedStatus,
+            ScheduleProjectRequest, ScheduleVersionRequest, VersionStatus,
+        };
+        use mcapi::reexports::url::Url;
+
+        let add_req = AddGalleryImageRequest::new("png", true)
+            .title("Screenshot")
+            .ordering(1);
+        let add_val = serde_json::to_value(&add_req).unwrap();
+        assert_eq!(add_val["ext"], "png");
+        assert_eq!(add_val["featured"], true);
+        assert_eq!(add_val["title"], "Screenshot");
+        assert_eq!(add_val["ordering"], 1);
+        assert!(add_val.get("description").is_none());
+
+        let mod_req = ModifyGalleryImageRequest::new(
+            Url::parse("https://cdn.modrinth.com/data/AANobbMI/images/1.png").unwrap(),
+        )
+        .featured(false)
+        .description("Updated");
+        let mod_val = serde_json::to_value(&mod_req).unwrap();
+        assert_eq!(mod_val["featured"], false);
+        assert_eq!(mod_val["description"], "Updated");
+        assert!(mod_val.get("title").is_none());
+
+        let schedule_ts: mcapi::reexports::jiff::Timestamp =
+            "2026-06-01T12:00:00Z".parse().unwrap();
+        let sched_proj = ScheduleProjectRequest::new(schedule_ts, RequestedStatus::Approved);
+        let sched_proj_val = serde_json::to_value(&sched_proj).unwrap();
+        assert_eq!(sched_proj_val["time"], "2026-06-01T12:00:00Z");
+
+        let sched_ver = ScheduleVersionRequest::new(schedule_ts, VersionStatus::Listed);
+        let sched_ver_val = serde_json::to_value(&sched_ver).unwrap();
+        assert_eq!(sched_ver_val["time"], "2026-06-01T12:00:00Z");
+    }
+}
+
+#[test]
+fn version_primary_file_selection() {
+    use mcapi::modrinth::models::Version;
+
+    let mut v: Version =
+        serde_json::from_value(sample_version_json("ver00001", "AANobbMI")).unwrap();
+    assert_eq!(
+        v.primary_file().unwrap().filename,
+        "sodium-fabric-mc1.20.1-0.5.3.jar"
+    );
+
+    let mut secondary = v.files[0].clone();
+    secondary.primary = false;
+    secondary.filename = "sources.jar".to_string();
+    v.files.insert(0, secondary);
+    assert_eq!(
+        v.primary_file().unwrap().filename,
+        "sodium-fabric-mc1.20.1-0.5.3.jar"
+    );
+
+    v.files[1].primary = false;
+    assert_eq!(v.primary_file().unwrap().filename, "sources.jar");
+
+    v.files.clear();
+    assert!(v.primary_file().is_none());
+}
+
 #[tokio::test]
-async fn modrinth_search_project_and_hash_update_endpoints() {
+async fn search_project_tags_and_hash_endpoints() {
     let mock = MockServer::start().await;
     let proj = sample_project_json("AANobbMI", "sodium");
     let ver = sample_version_json("ver00001", "AANobbMI");
@@ -119,7 +215,6 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
             }),
         )
     });
-
     mock.on_get("/v2/project/sodium", move |_| {
         MockResponse::json(200, &proj)
     });
@@ -136,7 +231,6 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
             }
         }
     });
-
     mock.on_post("/v2/version_files/update", {
         let v = ver.clone();
         move |req| {
@@ -146,7 +240,6 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
             MockResponse::json(200, &json!({ sha1: v }))
         }
     });
-
     mock.on_get("/v2/tag/loader", |_| {
         MockResponse::json(
             200,
@@ -218,95 +311,66 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
     assert!(matches!(bad_multi, Error::InvalidInput(ref msg) if msg.contains("hash")));
 }
 
-#[cfg(feature = "modrinth-write")]
 #[tokio::test]
-async fn modrinth_authed_creator_multipart_and_mime_validation() {
+async fn batch_projects_and_hash_lookups() {
     let mock = MockServer::start().await;
-    let proj = sample_project_json("NEWPROJ1", "my-mod");
-    let ver = sample_version_json("NEWVER01", "NEWPROJ1");
+    let h1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let h2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-    mock.on_post("/v2/project", move |req| {
-        assert_eq!(req.header("authorization"), Some("mrp_secret_token"));
-        let body = req.body_text();
-        assert!(body.contains("my-mod"));
-        assert!(body.contains("name=\"icon\""));
-        MockResponse::json(200, &proj)
+    mock.on_get_prefix("/v2/projects", |_| {
+        MockResponse::json(
+            200,
+            &json!([
+                sample_project_json("AANobbMI", "sodium"),
+                sample_project_json("P7dR8mSH", "fabric-api")
+            ]),
+        )
     });
-
-    mock.on_post("/v2/version", move |req| {
-        assert_eq!(req.header("authorization"), Some("mrp_secret_token"));
-        let body = req.body_text();
-        assert!(body.contains("file0"));
-        MockResponse::json(200, &ver)
+    mock.on_post("/v2/version_files", |_| {
+        MockResponse::json(
+            200,
+            &json!({
+                h1: sample_version_json("ver00001", "AANobbMI"),
+                h2: sample_version_json("ver00002", "P7dR8mSH")
+            }),
+        )
     });
 
     let client =
         ModrinthClient::from_http(HttpClient::new().unwrap()).with_base_url(mock.base_url());
-    let authed = client.authed("mrp_secret_token");
 
-    let created = authed
-        .create_project(
-            &CreateProjectRequest::new("my-mod", "My Mod", "Desc", "Body", ProjectType::Mod, "MIT")
-                .categories(["utility"])
-                .client_side(SideSupport::Required)
-                .server_side(SideSupport::Optional),
-            Some(UploadFile::new("icon.png", "image/png", vec![1, 2, 3, 4])),
-        )
+    // Invalid hash rejected before hitting network
+    assert!(matches!(
+        client
+            .versions_from_hashes(&["not-a-hash"], HashAlgorithm::Sha1)
+            .await
+            .unwrap_err(),
+        Error::InvalidInput(ref msg) if msg.contains("hash")
+    ));
+    assert!(mock.recorded_requests().is_empty());
+
+    let map = client
+        .versions_from_hashes(&[h1, h2], HashAlgorithm::Sha1)
         .await
         .unwrap();
-    assert_eq!(created.id, "NEWPROJ1");
+    assert_eq!(mock.recorded_requests().len(), 1);
+    assert_eq!(map[h1].id, "ver00001");
+    assert_eq!(map[h2].id, "ver00002");
 
-    let created_ver = authed
-        .create_version(
-            &CreateVersionRequest::new("NEWPROJ1", "1.0.0", "1.0.0")
-                .game_versions(["1.20.1"])
-                .loaders(["fabric"])
-                .featured(true)
-                .file_parts(["file0"])
-                .primary_file("file0"),
-            vec![(
-                "file0".to_string(),
-                UploadFile::new(
-                    "mod.jar",
-                    "application/java-archive",
-                    vec![0x50, 0x4b, 3, 4],
-                ),
-            )],
-        )
-        .await
-        .unwrap();
-    assert_eq!(created_ver.id, "NEWVER01");
-
-    // Invalid mime type must fail explicitly instead of uploading 0 bytes
-    let mime_err = authed
-        .create_version(
-            &CreateVersionRequest::new("NEWPROJ1", "1.0.0", "1.0.0")
-                .game_versions(["1.20.1"])
-                .loaders(["fabric"])
-                .featured(true)
-                .file_parts(["file0"])
-                .primary_file("file0"),
-            vec![(
-                "file0".to_string(),
-                UploadFile::new("mod.jar", "not a valid\nmime", vec![1, 2, 3]),
-            )],
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(mime_err, Error::Http(_)));
+    let owned_ids = vec!["AANobbMI".to_string(), "P7dR8mSH".to_string()];
+    let projects = client.projects(&owned_ids).await.unwrap();
+    assert_eq!(projects.len(), 2);
 }
 
 #[tokio::test]
-async fn modrinth_authed_bypasses_mirror_rate_limit_and_encodes_version_number() {
+async fn authed_bypasses_mirror_parses_rate_limit_and_encodes_version_number() {
     let mirror_srv = MockServer::start().await;
     let official_srv = MockServer::start().await;
     let ver = sample_version_json("ver00001", "sodium");
 
-    official_srv.on_route(
-        Some("GET".into()),
-        "/v2/project/sodium/version/1.0.0%2Bfabric",
-        move |_| MockResponse::json(200, &ver),
-    );
+    official_srv.on_get("/v2/project/sodium/version/1.0.0%2Bfabric", move |_| {
+        MockResponse::json(200, &ver)
+    });
     official_srv.on_get("/v2/user", |req| {
         assert_eq!(req.header("authorization"), Some("mrp_secret"));
         MockResponse::json(
@@ -379,107 +443,8 @@ async fn modrinth_authed_bypasses_mirror_rate_limit_and_encodes_version_number()
     ));
 }
 
-#[test]
-fn forward_compatible_unknown_string_enums_deserialize() {
-    let pt: ProjectType = serde_json::from_value(json!("future_kind")).unwrap();
-    assert_eq!(pt, ProjectType::Unknown);
-    let ss: SideSupport = serde_json::from_value(json!("client_only_new")).unwrap();
-    assert_eq!(ss, SideSupport::Unknown);
-    let vt: VersionType = serde_json::from_value(json!("nightly")).unwrap();
-    assert_eq!(vt, VersionType::Unknown);
-}
-
 #[tokio::test]
-async fn batch_project_lookup() {
-    let mock = MockServer::start().await;
-    mock.on_get_prefix("/v2/projects", |_| {
-        MockResponse::json(
-            200,
-            &json!([
-                sample_project_json("AANobbMI", "sodium"),
-                sample_project_json("P7dR8mSH", "fabric-api")
-            ]),
-        )
-    });
-    let client =
-        ModrinthClient::from_http(HttpClient::new().unwrap()).with_base_url(mock.base_url());
-    let owned_ids = vec!["AANobbMI".to_string(), "P7dR8mSH".to_string()];
-    let projects = client.projects(&owned_ids).await.unwrap();
-    assert_eq!(projects.len(), 2);
-}
-
-#[tokio::test]
-async fn batch_hash_lookup_and_version_primary_file() {
-    let mock = MockServer::start().await;
-    let h1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    let h2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    mock.on_post("/v2/version_files", |_| {
-        MockResponse::json(
-            200,
-            &json!({
-                h1: sample_version_json("ver00001", "AANobbMI"),
-                h2: sample_version_json("ver00002", "P7dR8mSH")
-            }),
-        )
-    });
-
-    let client =
-        ModrinthClient::from_http(HttpClient::new().unwrap()).with_base_url(mock.base_url());
-
-    // Invalid hash rejected before hitting network
-    assert!(matches!(
-        client
-            .versions_from_hashes(&["not-a-hash"], HashAlgorithm::Sha1)
-            .await
-            .unwrap_err(),
-        Error::InvalidInput(ref msg) if msg.contains("hash")
-    ));
-    assert!(mock.recorded_requests().is_empty());
-
-    let map = client
-        .versions_from_hashes(&[h1, h2], HashAlgorithm::Sha1)
-        .await
-        .unwrap();
-    assert_eq!(mock.recorded_requests().len(), 1);
-    assert_eq!(map[h1].id, "ver00001");
-    assert_eq!(map[h2].id, "ver00002");
-
-    // Version::primary_file picks primary, falls back to first, or None if empty
-    let mut v = map[h1].clone();
-    assert_eq!(
-        v.primary_file().unwrap().filename,
-        "sodium-fabric-mc1.20.1-0.5.3.jar"
-    );
-    let mut secondary = v.files[0].clone();
-    secondary.primary = false;
-    secondary.filename = "sources.jar".to_string();
-    v.files.insert(0, secondary);
-    assert_eq!(
-        v.primary_file().unwrap().filename,
-        "sodium-fabric-mc1.20.1-0.5.3.jar"
-    );
-    v.files[1].primary = false;
-    assert_eq!(v.primary_file().unwrap().filename, "sources.jar");
-    v.files.clear();
-    assert!(v.primary_file().is_none());
-}
-
-#[tokio::test]
-async fn modrinth_typed_moderator_message_payouts_and_non_idempotent_withdraw() {
-    let mut proj_json = sample_project_json("MODMSG01", "mod-msg");
-    proj_json["moderator_message"] = json!({
-        "message": "Approved after review",
-        "body": "Everything looks good"
-    });
-    let proj: Project = serde_json::from_value(proj_json).unwrap();
-    assert_eq!(
-        proj.moderator_message,
-        Some(ModeratorMessage {
-            message: "Approved after review".to_string(),
-            body: Some("Everything looks good".to_string()),
-        })
-    );
-
+async fn authed_payouts_and_non_idempotent_withdraw() {
     let mock = MockServer::start().await;
     mock.on_get("/v2/user/user0001/payouts", |req| {
         assert_eq!(req.header("authorization"), Some("mrp_secret"));
@@ -510,15 +475,6 @@ async fn modrinth_typed_moderator_message_payouts_and_non_idempotent_withdraw() 
     assert_eq!(history.payouts[0].amount, 10.0);
     assert_eq!(history.payouts[0].status, "success");
 
-    let v_query = VersionsQuery::new()
-        .loaders(["fabric"])
-        .game_versions(["1.20.1"])
-        .featured(true);
-    let q_val = serde_json::to_value(&v_query).unwrap();
-    assert_eq!(q_val["loaders"], "[\"fabric\"]");
-    assert_eq!(q_val["game_versions"], "[\"1.20.1\"]");
-    assert_eq!(q_val["featured"], true);
-
     #[cfg(feature = "modrinth-write")]
     {
         mock.enqueue(MockResponse::text(502, "bad gateway"));
@@ -526,35 +482,84 @@ async fn modrinth_typed_moderator_message_payouts_and_non_idempotent_withdraw() 
         assert!(matches!(err, Error::ApiStatus(ref e) if e.status == 502));
         // 1 GET (/payouts) + 1 POST (/payouts) — must NOT replay withdraw_payout on 502
         assert_eq!(mock.recorded_requests().len(), 2);
-
-        let add_req = AddGalleryImageRequest::new("png", true)
-            .title("Screenshot")
-            .ordering(1);
-        let add_val = serde_json::to_value(&add_req).unwrap();
-        assert_eq!(add_val["ext"], "png");
-        assert_eq!(add_val["featured"], true);
-        assert_eq!(add_val["title"], "Screenshot");
-        assert_eq!(add_val["ordering"], 1);
-        assert!(add_val.get("description").is_none());
-
-        let mod_req = ModifyGalleryImageRequest::new(
-            reqwest::Url::parse("https://cdn.modrinth.com/data/AANobbMI/images/1.png").unwrap(),
-        )
-        .featured(false)
-        .description("Updated");
-        let mod_val = serde_json::to_value(&mod_req).unwrap();
-        assert_eq!(mod_val["featured"], false);
-        assert_eq!(mod_val["description"], "Updated");
-        assert!(mod_val.get("title").is_none());
-
-        let schedule_ts: mcapi::reexports::jiff::Timestamp =
-            "2026-06-01T12:00:00Z".parse().unwrap();
-        let sched_proj = ScheduleProjectRequest::new(schedule_ts, RequestedStatus::Approved);
-        let sched_proj_val = serde_json::to_value(&sched_proj).unwrap();
-        assert_eq!(sched_proj_val["time"], "2026-06-01T12:00:00Z");
-
-        let sched_ver = ScheduleVersionRequest::new(schedule_ts, VersionStatus::Listed);
-        let sched_ver_val = serde_json::to_value(&sched_ver).unwrap();
-        assert_eq!(sched_ver_val["time"], "2026-06-01T12:00:00Z");
     }
+}
+
+#[cfg(feature = "modrinth-write")]
+#[tokio::test]
+async fn authed_creator_multipart_and_mime_validation() {
+    use mcapi::modrinth::models::{CreateProjectRequest, CreateVersionRequest, UploadFile};
+
+    let mock = MockServer::start().await;
+    let proj = sample_project_json("NEWPROJ1", "my-mod");
+    let ver = sample_version_json("NEWVER01", "NEWPROJ1");
+
+    mock.on_post("/v2/project", move |req| {
+        assert_eq!(req.header("authorization"), Some("mrp_secret_token"));
+        let body = req.body_text();
+        assert!(body.contains("my-mod"));
+        assert!(body.contains("name=\"icon\""));
+        MockResponse::json(200, &proj)
+    });
+    mock.on_post("/v2/version", move |req| {
+        assert_eq!(req.header("authorization"), Some("mrp_secret_token"));
+        let body = req.body_text();
+        assert!(body.contains("file0"));
+        MockResponse::json(200, &ver)
+    });
+
+    let client =
+        ModrinthClient::from_http(HttpClient::new().unwrap()).with_base_url(mock.base_url());
+    let authed = client.authed("mrp_secret_token");
+
+    let created = authed
+        .create_project(
+            &CreateProjectRequest::new("my-mod", "My Mod", "Desc", "Body", ProjectType::Mod, "MIT")
+                .categories(["utility"])
+                .client_side(SideSupport::Required)
+                .server_side(SideSupport::Optional),
+            Some(UploadFile::new("icon.png", "image/png", vec![1, 2, 3, 4])),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.id, "NEWPROJ1");
+
+    let created_ver = authed
+        .create_version(
+            &CreateVersionRequest::new("NEWPROJ1", "1.0.0", "1.0.0")
+                .game_versions(["1.20.1"])
+                .loaders(["fabric"])
+                .featured(true)
+                .file_parts(["file0"])
+                .primary_file("file0"),
+            vec![(
+                "file0".to_string(),
+                UploadFile::new(
+                    "mod.jar",
+                    "application/java-archive",
+                    vec![0x50, 0x4b, 3, 4],
+                ),
+            )],
+        )
+        .await
+        .unwrap();
+    assert_eq!(created_ver.id, "NEWVER01");
+
+    // Invalid mime type must fail explicitly instead of uploading 0 bytes
+    let mime_err = authed
+        .create_version(
+            &CreateVersionRequest::new("NEWPROJ1", "1.0.0", "1.0.0")
+                .game_versions(["1.20.1"])
+                .loaders(["fabric"])
+                .featured(true)
+                .file_parts(["file0"])
+                .primary_file("file0"),
+            vec![(
+                "file0".to_string(),
+                UploadFile::new("mod.jar", "not a valid\nmime", vec![1, 2, 3]),
+            )],
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(mime_err, Error::Http(_)));
 }

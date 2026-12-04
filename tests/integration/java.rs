@@ -1,6 +1,3 @@
-mod common;
-
-use common::{MockResponse, MockServer};
 use mcapi::java::models::{
     AdoptiumAssetQuery, AdoptiumImageType, AzulPackageQuery, MojangPlatform, MojangRuntimeFile,
 };
@@ -8,8 +5,10 @@ use mcapi::java::{DEFAULT_MOJANG_ALL_JSON_URL, JavaClient};
 use mcapi::{HttpClient, Mirror, RewriteRule};
 use serde_json::json;
 
+use crate::common::{MockResponse, MockServer};
+
 #[tokio::test]
-async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
+async fn mojang_runtimes_manifest_and_mirror_rewrite() {
     let mock = MockServer::start().await;
     let base = mock.base_url();
 
@@ -37,7 +36,6 @@ async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
             }
         },
     );
-
     mock.on_get("/v1/packages/gamma-manifest.json", |_| {
         MockResponse::json(
             200,
@@ -61,6 +59,51 @@ async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
         )
     });
 
+    let client = JavaClient::new().unwrap().with_base_url(&base);
+
+    let runtimes = client.mojang_runtimes().await.unwrap();
+    let entries = runtimes
+        .for_platform_and_component("windows-x64", "java-runtime-gamma")
+        .unwrap();
+    assert_eq!(entries[0].version.name, "17.0.8");
+    assert_eq!(MojangPlatform::WindowsX64.as_str(), "windows-x64");
+
+    let manifest = client.mojang_runtime_manifest(&entries[0]).await.unwrap();
+    assert!(matches!(
+        manifest.files["bin"],
+        MojangRuntimeFile::Directory {}
+    ));
+    assert!(matches!(
+        manifest.files["bin/java.exe"],
+        MojangRuntimeFile::File {
+            executable: true,
+            ..
+        }
+    ));
+    assert!(matches!(
+        manifest.files["bin/alias"],
+        MojangRuntimeFile::Link { .. }
+    ));
+
+    // Mirror rewriting verification for Mojang launchermeta all.json
+    let http = HttpClient::builder()
+        .mirror(Mirror::Custom(vec![RewriteRule::new(
+            DEFAULT_MOJANG_ALL_JSON_URL,
+            format!(
+                "{base}/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json"
+            ),
+        )]))
+        .build()
+        .unwrap();
+    let mirrored_client = JavaClient::from_http(http);
+    let mirrored_runtimes = mirrored_client.mojang_runtimes().await.unwrap();
+    assert!(mirrored_runtimes.platforms.contains_key("windows-x64"));
+}
+
+#[tokio::test]
+async fn adoptium_releases_latest_assets_and_404_empty() {
+    let mock = MockServer::start().await;
+
     mock.on_get("/v3/info/available_releases", |_| {
         MockResponse::json(
             200,
@@ -74,7 +117,6 @@ async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
             }),
         )
     });
-
     mock.on_get_prefix("/v3/assets/latest/21/hotspot", |req| {
         assert!(req.path.contains("os=windows"));
         assert!(req.path.contains("image_type=jre"));
@@ -104,6 +146,34 @@ async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
             }]),
         )
     });
+    mock.on_get_prefix("/v3/assets/latest/99/hotspot", |_| MockResponse::empty(404));
+
+    let client = JavaClient::new().unwrap().with_base_url(mock.base_url());
+
+    let releases = client.adoptium_available_releases().await.unwrap();
+    assert_eq!(releases.most_recent_lts, 21);
+
+    let assets = client
+        .adoptium_latest_assets(
+            21,
+            Some(
+                &AdoptiumAssetQuery::new()
+                    .os("windows")
+                    .image_type(AdoptiumImageType::Jre),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(assets[0].version.major, 21);
+
+    // Adoptium 404 returns an empty vector instead of failing
+    let empty_assets = client.adoptium_latest_assets(99, None).await.unwrap();
+    assert!(empty_assets.is_empty());
+}
+
+#[tokio::test]
+async fn azul_packages_and_detail() {
+    let mock = MockServer::start().await;
 
     mock.on_get_prefix("/zulu/packages/", |req| {
         if req.path == "/zulu/packages/pkg-1" {
@@ -135,46 +205,7 @@ async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
         }
     });
 
-    let client = JavaClient::new().unwrap().with_base_url(&base);
-
-    let runtimes = client.mojang_runtimes().await.unwrap();
-    let entries = runtimes
-        .for_platform_and_component("windows-x64", "java-runtime-gamma")
-        .unwrap();
-    assert_eq!(entries[0].version.name, "17.0.8");
-
-    let manifest = client.mojang_runtime_manifest(&entries[0]).await.unwrap();
-    assert!(matches!(
-        manifest.files["bin"],
-        MojangRuntimeFile::Directory {}
-    ));
-    assert!(matches!(
-        manifest.files["bin/java.exe"],
-        MojangRuntimeFile::File {
-            executable: true,
-            ..
-        }
-    ));
-    assert!(matches!(
-        manifest.files["bin/alias"],
-        MojangRuntimeFile::Link { .. }
-    ));
-
-    let releases = client.adoptium_available_releases().await.unwrap();
-    assert_eq!(releases.most_recent_lts, 21);
-
-    let assets = client
-        .adoptium_latest_assets(
-            21,
-            Some(
-                &AdoptiumAssetQuery::new()
-                    .os("windows")
-                    .image_type(AdoptiumImageType::Jre),
-            ),
-        )
-        .await
-        .unwrap();
-    assert_eq!(assets[0].version.major, 21);
+    let client = JavaClient::new().unwrap().with_base_url(mock.base_url());
 
     let azul = client
         .azul_packages(
@@ -191,25 +222,4 @@ async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
     let detail = client.azul_package_detail("pkg-1").await.unwrap();
     assert_eq!(detail.sha256_hash.as_deref(), Some("cafebabe"));
     assert_eq!(detail.hw_bitness, Some(64));
-
-    // Adoptium 404 returns an empty vector instead of failing
-    mock.on_get_prefix("/v3/assets/latest/99/hotspot", |_| MockResponse::empty(404));
-    let empty_assets = client.adoptium_latest_assets(99, None).await.unwrap();
-    assert!(empty_assets.is_empty());
-
-    assert_eq!(MojangPlatform::WindowsX64.as_str(), "windows-x64");
-
-    // Mirror rewriting verification for Mojang launchermeta all.json
-    let http = HttpClient::builder()
-        .mirror(Mirror::Custom(vec![RewriteRule::new(
-            DEFAULT_MOJANG_ALL_JSON_URL,
-            format!(
-                "{base}/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json"
-            ),
-        )]))
-        .build()
-        .unwrap();
-    let mirrored_client = JavaClient::from_http(http);
-    let mirrored_runtimes = mirrored_client.mojang_runtimes().await.unwrap();
-    assert!(mirrored_runtimes.platforms.contains_key("windows-x64"));
 }

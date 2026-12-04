@@ -16,7 +16,7 @@ pub use neoforge::neoforge_installer_url;
 use serde::de::DeserializeOwned;
 
 use self::models::MavenMetadata;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::http::HttpClient;
 use crate::util::{encode_path_segment, trim_trailing_slash};
 
@@ -79,7 +79,7 @@ impl LoadersClient {
 
     pub(crate) async fn get_maven_metadata(&self, url: &str) -> Result<MavenMetadata> {
         self.http
-            .get_text_parsed(url, |xml| quick_xml::de::from_str(xml).map_err(Error::xml))
+            .get_text_parsed(url, MavenMetadata::from_xml)
             .await
     }
 

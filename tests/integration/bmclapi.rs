@@ -1,13 +1,11 @@
-mod common;
-
-use common::{MockResponse, MockServer};
 use mcapi::bmclapi::BmclapiClient;
 use serde_json::json;
 
-#[tokio::test]
-async fn bmclapi_client_endpoints_and_optifine_download_url() {
-    let mock = MockServer::start().await;
+use crate::common::{MockResponse, MockServer};
 
+#[tokio::test]
+async fn loader_version_endpoints() {
+    let mock = MockServer::start().await;
     mock.on_get("/forge/minecraft/1.20.1", |_| {
         MockResponse::json(
             200,
@@ -20,11 +18,9 @@ async fn bmclapi_client_endpoints_and_optifine_download_url() {
             }]),
         )
     });
-
     mock.on_get("/forge/minecraft", |_| {
         MockResponse::json(200, &json!(["1.20.1", "1.21.1"]))
     });
-
     mock.on_get("/neoforge/list/1.21.1", |_| {
         MockResponse::json(
             200,
@@ -35,37 +31,12 @@ async fn bmclapi_client_endpoints_and_optifine_download_url() {
             }]),
         )
     });
-
     mock.on_get("/liteloader/list?mcversion=1.12.2", |_| {
         MockResponse::json(
             200,
             &json!([{
                 "version": "1.12.2-SNAPSHOT",
                 "mcversion": "1.12.2"
-            }]),
-        )
-    });
-
-    mock.on_get("/optifine/1.20.1", |_| {
-        MockResponse::json(
-            200,
-            &json!([{
-                "mcversion": "1.20.1",
-                "patch": "I6",
-                "type": "HD_U",
-                "filename": "OptiFine_1.20.1_HD_U_I6.jar"
-            }]),
-        )
-    });
-
-    mock.on_get("/optifine/versionlist", |_| {
-        MockResponse::json(
-            200,
-            &json!([{
-                "mcversion": "1.20.1",
-                "patch": "I6",
-                "type": "HD_U",
-                "filename": "OptiFine_1.20.1_HD_U_I6.jar"
             }]),
         )
     });
@@ -87,6 +58,35 @@ async fn bmclapi_client_endpoints_and_optifine_download_url() {
     let liteloader = client.liteloader_versions("1.12.2").await.unwrap();
     assert_eq!(liteloader[0].version, "1.12.2-SNAPSHOT");
     assert_eq!(liteloader[0].mc_version, "1.12.2");
+}
+
+#[tokio::test]
+async fn optifine_versions_and_download_urls() {
+    let mock = MockServer::start().await;
+    mock.on_get("/optifine/1.20.1", |_| {
+        MockResponse::json(
+            200,
+            &json!([{
+                "mcversion": "1.20.1",
+                "patch": "I6",
+                "type": "HD_U",
+                "filename": "OptiFine_1.20.1_HD_U_I6.jar"
+            }]),
+        )
+    });
+    mock.on_get("/optifine/versionlist", |_| {
+        MockResponse::json(
+            200,
+            &json!([{
+                "mcversion": "1.20.1",
+                "patch": "I6",
+                "type": "HD_U",
+                "filename": "OptiFine_1.20.1_HD_U_I6.jar"
+            }]),
+        )
+    });
+
+    let client = BmclapiClient::new().unwrap().with_base_url(mock.base_url());
 
     let optifine = client.optifine_versions("1.20.1").await.unwrap();
     assert_eq!(optifine[0].mc_version, "1.20.1");

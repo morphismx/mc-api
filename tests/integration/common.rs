@@ -3,11 +3,41 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
+
+static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// RAII temporary file in `std::env::temp_dir()` removed automatically on drop.
+pub struct TempFile {
+    path: PathBuf,
+}
+
+impl TempFile {
+    /// Creates a unique temporary file prefixed with `prefix` containing `bytes`.
+    pub fn new(prefix: &str, bytes: &[u8]) -> Self {
+        let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("{prefix}_{}_{seq}.tmp", std::process::id()));
+        std::fs::write(&path, bytes).expect("failed to write temporary test file");
+        Self { path }
+    }
+
+    /// Returns the filesystem path to this temporary file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
 
 /// A recorded HTTP request received by [`MockServer`].
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -65,6 +95,15 @@ impl MockResponse {
                 "text/plain; charset=utf-8".to_string(),
             )],
             body: body.into().into_bytes(),
+        }
+    }
+
+    /// Creates a binary response with the given `Content-Type`.
+    pub fn bytes(status: u16, content_type: impl Into<String>, body: impl Into<Vec<u8>>) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type".to_string(), content_type.into())],
+            body: body.into(),
         }
     }
 

@@ -282,6 +282,31 @@ impl HttpClient {
         self.inner.mirror.rewrite_url(official_url)
     }
 
+    /// Returns the ordered candidate URLs that this client will try for `official_url`,
+    /// applying [`Mirror`] rules and respecting [`ResiliencePolicy::fallback_to_official`].
+    ///
+    /// Unlike [`Mirror::candidate_urls`], which always appends `official_url`, this omits
+    /// the trailing `official_url` when a mirror rewrites `official_url` and
+    /// `fallback_to_official` is `false`.
+    #[must_use]
+    pub fn candidate_urls(&self, official_url: &str) -> Vec<String> {
+        self.candidate_urls_inner(official_url, true)
+    }
+
+    fn candidate_urls_inner(
+        &self,
+        official_url: &str,
+        allow_official_fallback: bool,
+    ) -> Vec<String> {
+        let mut candidates = self.inner.mirror.candidate_urls(official_url);
+        if (!self.inner.resilience.fallback_to_official || !allow_official_fallback)
+            && candidates.len() > 1
+        {
+            candidates.pop();
+        }
+        candidates
+    }
+
     /// Sends a replayable request built by `build_req` and returns the raw successful [`Response`].
     pub(crate) async fn send_with<F>(&self, official_url: &str, build_req: F) -> Result<Response>
     where
@@ -466,6 +491,11 @@ impl HttpClient {
     }
 
     /// Issues a mirror-aware `GET` request and returns the raw [`reqwest::Response`] stream.
+    ///
+    /// Intended for lightweight direct streaming. Callers needing custom request headers,
+    /// conditional caching (`If-None-Match` / `304 Not Modified`), custom per-download timeouts,
+    /// or post-download integrity verification failover should combine
+    /// [`HttpClient::candidate_urls`] with [`HttpClient::reqwest_client`].
     pub async fn stream(&self, official_url: &str) -> Result<Response> {
         self.send_with(official_url, |client, target| client.get(target))
             .await
@@ -533,12 +563,7 @@ impl HttpClient {
         M: FnMut(Response) -> Fut,
         Fut: std::future::Future<Output = Result<T>>,
     {
-        let mut candidates = self.inner.mirror.candidate_urls(official_url);
-        if (!self.inner.resilience.fallback_to_official || !allow_official_fallback)
-            && candidates.len() > 1
-        {
-            candidates.pop();
-        }
+        let candidates = self.candidate_urls_inner(official_url, allow_official_fallback);
         let total = candidates.len();
 
         for (idx, target_url) in candidates.into_iter().enumerate() {
@@ -1089,7 +1114,10 @@ mod tests {
             MockResponse::json(200, &json!({ "from": "official" }))
         });
 
+        let no_proxy_client = || reqwest::Client::builder().no_proxy().build().unwrap();
+
         let no_official_http = HttpClient::builder()
+            .reqwest_client(no_proxy_client())
             .mirror(Mirror::Combined(vec![
                 Mirror::Custom(vec![RewriteRule::new(
                     official.base_url(),
@@ -1113,6 +1141,7 @@ mod tests {
 
         mirror_b.on_get("/item.json", |_| MockResponse::empty(503));
         let with_official_http = HttpClient::builder()
+            .reqwest_client(no_proxy_client())
             .mirror(no_official_http.mirror().clone())
             .resilience(ResiliencePolicy::new().fallback_to_official(true))
             .build()
@@ -1140,7 +1169,10 @@ mod tests {
             second.flush().await.unwrap();
         });
 
+        // Bypass ambient HTTP_PROXY so a local proxy cannot turn the dropped loopback TCP
+        // connection into HTTP 502 instead of a retryable client transport error.
         let transport_http = HttpClient::builder()
+            .reqwest_client(no_proxy_client())
             .resilience(ResiliencePolicy::new().retry_transport(true).max_retries(1))
             .build()
             .unwrap();

@@ -33,6 +33,15 @@ impl McUuid {
     /// (`UUID.nameUUIDFromBytes(("OfflinePlayer:" + username).getBytes(UTF_8))`).
     ///
     /// Implements RFC 4122 §4.3 name-based MD5 (v3) UUID formatting.
+    ///
+    /// ```
+    /// use mcapi::McUuid;
+    ///
+    /// assert_eq!(
+    ///     McUuid::offline_player("Notch").to_hyphenated(),
+    ///     "b50ad385-829d-3141-a216-7e7d7539ba7f"
+    /// );
+    /// ```
     #[must_use]
     pub fn offline_player(username: &str) -> Self {
         let mut hasher = Md5::new();
