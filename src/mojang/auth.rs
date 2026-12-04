@@ -202,7 +202,7 @@ impl MojangClient {
 
     /// Builds the interactive Microsoft OAuth2 authorization URL (`GET /consumers/oauth2/v2.0/authorize`)
     /// with optional RFC 7636 `S256` PKCE challenge and CSRF `state`.
-    pub fn build_ms_authorize_url(
+    pub fn ms_authorize_url(
         &self,
         client_id: &str,
         redirect_uri: &str,

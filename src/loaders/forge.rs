@@ -1,15 +1,13 @@
 use url::Url;
 
-use super::models::{
-    ForgeArtifactVersion, ForgePromotions, MavenMetadata, build_maven_artifact_url,
-};
-use super::{DEFAULT_FORGE_FILES_URL, DEFAULT_FORGE_MAVEN_URL, LoadersClient};
+use super::models::{ForgeArtifactVersion, ForgePromotions, MavenMetadata};
+use super::{DEFAULT_FORGE_FILES_URL, DEFAULT_FORGE_MAVEN_URL, LoadersClient, maven_artifact_url};
 use crate::error::{Error, Result};
 
 /// Builds the canonical Forge installer JAR URL on Forge Maven.
 ///
 /// Apply [`crate::Mirror::rewrite_url`] / [`crate::Mirror::candidate_urls`] or pass directly
-/// to [`crate::HttpCore::stream`] for mirror routing and fallback.
+/// to [`crate::HttpClient::stream`] for mirror routing and fallback.
 pub fn forge_installer_url(mc_version: &str, forge_version: &str) -> Result<Url> {
     forge_installer_url_with_branch(mc_version, forge_version, None)
 }
@@ -30,7 +28,7 @@ pub fn forge_installer_url_with_branch(
         Some(b) => format!("{mc_version}-{forge_version}-{b}"),
         None => format!("{mc_version}-{forge_version}"),
     };
-    build_maven_artifact_url(
+    maven_artifact_url(
         DEFAULT_FORGE_MAVEN_URL,
         "net.minecraftforge",
         "forge",

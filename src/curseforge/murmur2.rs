@@ -112,7 +112,7 @@ fn hash_reader<R: Read>(reader: &mut R, filtered_len: u32, buf: &mut [u8]) -> Re
 ///
 /// Per CurseForge specification, ASCII whitespace bytes (`\t` = 9, `\n` = 10,
 /// `\r` = 13, `' '` = 32) are stripped before hashing with seed `1`.
-pub fn cf_fingerprint(bytes: &[u8]) -> u32 {
+pub fn fingerprint(bytes: &[u8]) -> u32 {
     let filtered_len = bytes.iter().filter(|&&b| !is_cf_whitespace(b)).count() as u32;
     let mut hasher = Murmur2Hasher::new(filtered_len);
     hasher.update(bytes);
@@ -121,7 +121,7 @@ pub fn cf_fingerprint(bytes: &[u8]) -> u32 {
 
 /// Computes the CurseForge Murmur2 file fingerprint from a [`Read`] + [`Seek`] source
 /// using constant 64 KiB memory (two sequential passes from the current stream position).
-pub fn cf_fingerprint_read_seek<R: Read + Seek>(mut reader: R) -> Result<u32> {
+pub fn fingerprint_reader<R: Read + Seek>(mut reader: R) -> Result<u32> {
     let start = reader.stream_position()?;
     let mut buf = vec![0_u8; STREAM_BUF_SIZE];
     let mut filtered_len: u64 = 0;
@@ -144,13 +144,13 @@ pub fn cf_fingerprint_read_seek<R: Read + Seek>(mut reader: R) -> Result<u32> {
 
 /// Computes the CurseForge Murmur2 file fingerprint for a file on disk using constant
 /// 64 KiB memory.
-pub fn cf_fingerprint_file(path: impl AsRef<Path>) -> Result<u32> {
-    cf_fingerprint_read_seek(File::open(path)?)
+pub fn fingerprint_file(path: impl AsRef<Path>) -> Result<u32> {
+    fingerprint_reader(File::open(path)?)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Murmur2Hasher, cf_fingerprint, is_cf_whitespace};
+    use super::{Murmur2Hasher, fingerprint, is_cf_whitespace};
     use crate::Error;
 
     #[test]
@@ -163,7 +163,7 @@ mod tests {
             &b"abcde"[..],
             &b"a b\tc\nd\re f g"[..],
         ] {
-            let expected = cf_fingerprint(sample);
+            let expected = fingerprint(sample);
             let filtered_len = sample.iter().filter(|&&b| !is_cf_whitespace(b)).count() as u32;
             let mut hasher = Murmur2Hasher::new(filtered_len);
             for chunk in sample.chunks(1) {

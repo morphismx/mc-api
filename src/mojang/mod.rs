@@ -14,7 +14,7 @@ mod public;
 mod services;
 
 use crate::error::Result;
-use crate::http::HttpCore;
+use crate::http::HttpClient;
 use crate::util::{define_authed, trim_trailing_slash};
 
 pub const DEFAULT_MS_OAUTH_URL: &str = "https://login.microsoftonline.com";
@@ -73,16 +73,16 @@ pub struct XstsError {
 /// Minecraft Services account/skin/cape management, Piston Meta manifests, and Launcher Content.
 #[derive(Clone, Debug)]
 pub struct MojangClient {
-    pub(crate) http: HttpCore,
+    pub(crate) http: HttpClient,
     base_url: Option<String>,
 }
 
 impl MojangClient {
     pub fn new() -> Result<Self> {
-        Ok(Self::from_http(HttpCore::new()?))
+        Ok(Self::from_http(HttpClient::new()?))
     }
 
-    pub const fn from_http(http: HttpCore) -> Self {
+    pub const fn from_http(http: HttpClient) -> Self {
         Self {
             http,
             base_url: None,
@@ -100,7 +100,7 @@ impl MojangClient {
         Authed::new(self, mc_access_token)
     }
 
-    pub fn http(&self) -> &HttpCore {
+    pub fn http(&self) -> &HttpClient {
         &self.http
     }
 

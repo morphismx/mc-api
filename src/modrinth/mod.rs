@@ -24,7 +24,7 @@ use serde::de::DeserializeOwned;
 #[cfg(feature = "modrinth-write")]
 use self::models::UploadFile;
 use crate::error::{Error, Result};
-use crate::http::HttpCore;
+use crate::http::HttpClient;
 use crate::util::{define_authed, encode_path_segment, trim_trailing_slash};
 
 pub const DEFAULT_BASE_URL: &str = "https://api.modrinth.com";
@@ -77,24 +77,24 @@ pub(crate) fn encode_id_or_slug(value: &str) -> Result<String> {
 #[derive(Clone, Debug)]
 pub struct ModrinthClient {
     base_url: String,
-    http: HttpCore,
+    http: HttpClient,
 }
 
 impl ModrinthClient {
-    /// Creates a new [`ModrinthClient`] using the default [`HttpCore`] configuration.
+    /// Creates a new [`ModrinthClient`] using the default [`HttpClient`] configuration.
     pub fn new() -> Result<Self> {
-        Ok(Self::from_http(HttpCore::new()?))
+        Ok(Self::from_http(HttpClient::new()?))
     }
 
     /// Creates a new [`ModrinthClient`] with an explicit `User-Agent`
     /// (Modrinth recommends `org/app/version (contact)`).
-    pub fn with_user_agent(user_agent: impl Into<String>) -> Result<Self> {
+    pub fn new_with_user_agent(user_agent: impl Into<String>) -> Result<Self> {
         Ok(Self::from_http(
-            HttpCore::builder().user_agent(user_agent).build()?,
+            HttpClient::builder().user_agent(user_agent).build()?,
         ))
     }
 
-    pub fn from_http(http: HttpCore) -> Self {
+    pub fn from_http(http: HttpClient) -> Self {
         Self {
             base_url: DEFAULT_BASE_URL.to_string(),
             http,
@@ -116,7 +116,7 @@ impl ModrinthClient {
         &self.base_url
     }
 
-    pub fn http(&self) -> &HttpCore {
+    pub fn http(&self) -> &HttpClient {
         &self.http
     }
 

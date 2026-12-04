@@ -7,15 +7,12 @@
 
 pub mod models;
 
-pub use models::{
-    BmclapiForgeEntry, BmclapiForgeFile, BmclapiLiteLoaderEntry, BmclapiNeoForgeEntry,
-    OptiFineVersionEntry,
-};
+pub use models::{ForgeEntry, ForgeFile, LiteLoaderEntry, NeoForgeEntry, OptiFineEntry};
 
 use url::Url;
 
 use crate::error::Result;
-use crate::http::HttpCore;
+use crate::http::HttpClient;
 use crate::util::{encode_path_segment, trim_trailing_slash};
 
 pub const DEFAULT_BASE_URL: &str = "https://bmclapi2.bangbang93.com";
@@ -23,16 +20,16 @@ pub const DEFAULT_BASE_URL: &str = "https://bmclapi2.bangbang93.com";
 /// Async client for BMCLAPI's proprietary Forge, NeoForge, LiteLoader, and OptiFine endpoints.
 #[derive(Clone, Debug)]
 pub struct BmclapiClient {
-    http: HttpCore,
+    http: HttpClient,
     base_url: String,
 }
 
 impl BmclapiClient {
     pub fn new() -> Result<Self> {
-        Ok(Self::from_http(HttpCore::new()?))
+        Ok(Self::from_http(HttpClient::new()?))
     }
 
-    pub fn from_http(http: HttpCore) -> Self {
+    pub fn from_http(http: HttpClient) -> Self {
         Self {
             http,
             base_url: DEFAULT_BASE_URL.to_string(),
@@ -49,7 +46,7 @@ impl BmclapiClient {
         &self.base_url
     }
 
-    pub fn http(&self) -> &HttpCore {
+    pub fn http(&self) -> &HttpClient {
         &self.http
     }
 
@@ -58,7 +55,7 @@ impl BmclapiClient {
     }
 
     /// Lists Forge builds for `mc_version` via `GET /forge/minecraft/{mcversion}`.
-    pub async fn forge_versions(&self, mc_version: &str) -> Result<Vec<BmclapiForgeEntry>> {
+    pub async fn forge_versions(&self, mc_version: &str) -> Result<Vec<ForgeEntry>> {
         let mc = encode_path_segment(mc_version)?;
         let url = self.endpoint(&format!("/forge/minecraft/{mc}"));
         self.http.get_json(&url).await
@@ -71,17 +68,14 @@ impl BmclapiClient {
     }
 
     /// Lists NeoForge builds for `mc_version` via `GET /neoforge/list/{mcversion}`.
-    pub async fn neoforge_versions(&self, mc_version: &str) -> Result<Vec<BmclapiNeoForgeEntry>> {
+    pub async fn neoforge_versions(&self, mc_version: &str) -> Result<Vec<NeoForgeEntry>> {
         let mc = encode_path_segment(mc_version)?;
         let url = self.endpoint(&format!("/neoforge/list/{mc}"));
         self.http.get_json(&url).await
     }
 
     /// Lists LiteLoader builds for `mc_version` via `GET /liteloader/list`.
-    pub async fn liteloader_versions(
-        &self,
-        mc_version: &str,
-    ) -> Result<Vec<BmclapiLiteLoaderEntry>> {
+    pub async fn liteloader_versions(&self, mc_version: &str) -> Result<Vec<LiteLoaderEntry>> {
         let url = self.endpoint("/liteloader/list");
         self.http
             .get_json_query(&url, &[("mcversion", mc_version)])
@@ -89,20 +83,20 @@ impl BmclapiClient {
     }
 
     /// Lists OptiFine versions for `mc_version` via `GET /optifine/{mcversion}`.
-    pub async fn optifine_versions(&self, mc_version: &str) -> Result<Vec<OptiFineVersionEntry>> {
+    pub async fn optifine_versions(&self, mc_version: &str) -> Result<Vec<OptiFineEntry>> {
         let mc = encode_path_segment(mc_version)?;
         let url = self.endpoint(&format!("/optifine/{mc}"));
         self.http.get_json(&url).await
     }
 
     /// Lists all OptiFine versions indexed by BMCLAPI via `GET /optifine/versionlist`.
-    pub async fn optifine_all_versions(&self) -> Result<Vec<OptiFineVersionEntry>> {
+    pub async fn optifine_all_versions(&self) -> Result<Vec<OptiFineEntry>> {
         let url = self.endpoint("/optifine/versionlist");
         self.http.get_json(&url).await
     }
 
     /// Builds the download URL for `entry` against this client's configured `base_url`.
-    pub fn optifine_download_url(&self, entry: &OptiFineVersionEntry) -> Result<Url> {
-        entry.bmclapi_download_url(&self.base_url)
+    pub fn optifine_download_url(&self, entry: &OptiFineEntry) -> Result<Url> {
+        entry.download_url(&self.base_url)
     }
 }

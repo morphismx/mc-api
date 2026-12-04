@@ -7,7 +7,7 @@ pub(crate) use common::BlessingEnvelope;
 pub use common::PaginatedList;
 pub use csl::CslProfile;
 pub use skinlib::{
-    ClosetCategory, ClosetItem, SkinlibFilter, SkinlibItem, SkinlibListQuery, SkinlibSort,
+    ClosetCategory, ClosetItem, SkinlibFilter, SkinlibItem, SkinlibQuery, SkinlibSort,
     TextureDetail, TextureModel, UploadTextureRequest, UploadedTexture,
 };
-pub use user::{BlessingPlayer, BlessingUser, LoginData, SignInResult, UserPermission};
+pub use user::{LoginResponse, Player, SignInResult, User, UserPermission};

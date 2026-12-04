@@ -3,9 +3,9 @@ mod common;
 use common::{MockResponse, MockServer};
 use mcapi::blessing::BlessingClient;
 use mcapi::blessing::models::{
-    ClosetCategory, CslProfile, SkinlibFilter, SkinlibListQuery, TextureModel, UploadTextureRequest,
+    ClosetCategory, CslProfile, SkinlibFilter, SkinlibQuery, TextureModel, UploadTextureRequest,
 };
-use mcapi::{Error, HttpCore};
+use mcapi::{Error, HttpClient};
 use serde_json::json;
 
 #[tokio::test]
@@ -146,11 +146,11 @@ async fn blessing_csl_auth_closet_players_and_upload_endpoints() {
 
     let client = BlessingClient::new(mock.base_url()).unwrap();
     assert!(matches!(
-        BlessingClient::from_http(HttpCore::new().unwrap(), "littleskin.cn"),
+        BlessingClient::from_http(HttpClient::new().unwrap(), "littleskin.cn"),
         Err(Error::Url(_))
     ));
     assert!(matches!(
-        BlessingClient::from_http(HttpCore::new().unwrap(), "ftp://littleskin.cn"),
+        BlessingClient::from_http(HttpClient::new().unwrap(), "ftp://littleskin.cn"),
         Err(Error::InvalidInput(_))
     ));
 
@@ -183,7 +183,7 @@ async fn blessing_csl_auth_closet_players_and_upload_endpoints() {
     assert!(!format!("{login:?}").contains("bs-jwt-token"));
 
     let list = client
-        .skinlib(&SkinlibListQuery::new().filter(SkinlibFilter::Steve))
+        .skinlib(&SkinlibQuery::new().filter(SkinlibFilter::Steve))
         .await
         .unwrap();
     assert_eq!(list.data[0].tid, 42);

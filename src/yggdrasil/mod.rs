@@ -17,12 +17,12 @@ use serde::de::DeserializeOwned;
 use url::Url;
 
 use self::models::{
-    AuthenticateRequest, AuthenticateResponse, GameProfile, MetadataDocument, ProfileLookupEntry,
+    AuthenticateRequest, AuthenticateResponse, GameProfile, MetadataDocument, NameUuidEntry,
     RefreshRequest, RefreshResponse, ServerMetadata, SignoutRequest, SkinModel, TextureType,
     TokenPairRequest,
 };
 use crate::error::{Error, Result};
-use crate::http::{HttpCore, bearer_header};
+use crate::http::{HttpClient, bearer_header};
 use crate::profile::JoinServerBody;
 use crate::util::define_authed;
 use crate::uuid::McUuid;
@@ -41,19 +41,19 @@ struct HasJoinedQuery<'a> {
 #[derive(Clone, Debug)]
 pub struct YggdrasilClient {
     api_root: String,
-    http: HttpCore,
+    http: HttpClient,
 }
 
 impl YggdrasilClient {
     pub fn new(api_root: impl Into<String>) -> Result<Self> {
-        Self::from_http(HttpCore::new()?, api_root)
+        Self::from_http(HttpClient::new()?, api_root)
     }
 
-    /// Creates a new [`YggdrasilClient`] sharing an existing [`HttpCore`].
+    /// Creates a new [`YggdrasilClient`] sharing an existing [`HttpClient`].
     ///
     /// Returns [`Error::Url`] or [`Error::InvalidInput`] if `api_root` is not a valid
     /// `http://` or `https://` URL.
-    pub fn from_http(http: HttpCore, api_root: impl Into<String>) -> Result<Self> {
+    pub fn from_http(http: HttpClient, api_root: impl Into<String>) -> Result<Self> {
         let parsed = crate::util::validate_http_url(&api_root.into())?;
         Ok(Self {
             api_root: normalize_url(&parsed),
@@ -64,11 +64,11 @@ impl YggdrasilClient {
     /// Discovers the real Yggdrasil API root using the authlib-injector ALI header
     /// (`X-Authlib-Injector-API-Location`).
     pub async fn discover(entry_url: &str) -> Result<Self> {
-        Self::discover_with_http(HttpCore::new()?, entry_url).await
+        Self::discover_with_http(HttpClient::new()?, entry_url).await
     }
 
-    /// Discovers the real Yggdrasil API root using an existing shared [`HttpCore`].
-    pub async fn discover_with_http(http: HttpCore, entry_url: &str) -> Result<Self> {
+    /// Discovers the real Yggdrasil API root using an existing shared [`HttpClient`].
+    pub async fn discover_with_http(http: HttpClient, entry_url: &str) -> Result<Self> {
         let initial = Url::parse(entry_url)?;
         if !matches!(initial.scheme(), "http" | "https") {
             return Err(Error::InvalidAliLocation);
@@ -127,7 +127,7 @@ impl YggdrasilClient {
         &self.api_root
     }
 
-    pub fn http(&self) -> &HttpCore {
+    pub fn http(&self) -> &HttpClient {
         &self.http
     }
 
@@ -240,7 +240,7 @@ impl YggdrasilClient {
     }
 
     /// Looks up UUIDs and canonical names for up to 10 usernames via `POST /api/profiles/minecraft`.
-    pub async fn profiles_by_names(&self, names: &[&str]) -> Result<Vec<ProfileLookupEntry>> {
+    pub async fn profiles_by_names(&self, names: &[&str]) -> Result<Vec<NameUuidEntry>> {
         if names.is_empty() || names.len() > 10 {
             return Err(Error::InvalidInput(
                 "profiles_by_names accepts between 1 and 10 usernames".to_string(),

@@ -316,24 +316,92 @@ pub struct BulkEditProjectsRequest {
 #[cfg(feature = "modrinth-write")]
 #[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Serialize)]
-pub struct GalleryImageParams {
+pub struct AddGalleryImageRequest {
     pub ext: String,
     pub featured: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ordering: Option<i32>,
+}
+
+#[cfg(feature = "modrinth-write")]
+impl AddGalleryImageRequest {
+    pub fn new(ext: impl Into<String>, featured: bool) -> Self {
+        Self {
+            ext: ext.into(),
+            featured,
+            title: None,
+            description: None,
+            ordering: None,
+        }
+    }
+
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    pub fn ordering(mut self, ordering: i32) -> Self {
+        self.ordering = Some(ordering);
+        self
+    }
 }
 
 /// Query parameters for `PATCH /v2/project/{id|slug}/gallery`.
 #[cfg(feature = "modrinth-write")]
 #[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 #[derive(Clone, Debug, Serialize)]
-pub struct ModifyGalleryImageParams {
+pub struct ModifyGalleryImageRequest {
     pub url: Url,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub featured: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ordering: Option<i32>,
+}
+
+#[cfg(feature = "modrinth-write")]
+impl ModifyGalleryImageRequest {
+    pub fn new(url: Url) -> Self {
+        Self {
+            url,
+            featured: None,
+            title: None,
+            description: None,
+            ordering: None,
+        }
+    }
+
+    pub fn featured(mut self, featured: bool) -> Self {
+        self.featured = Some(featured);
+        self
+    }
+
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    pub fn ordering(mut self, ordering: i32) -> Self {
+        self.ordering = Some(ordering);
+        self
+    }
 }
 
 /// Request payload for `POST /v2/project/{id|slug}/schedule`.

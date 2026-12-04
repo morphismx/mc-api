@@ -43,7 +43,7 @@ pub enum SkinlibSort {
 
 /// Fluent query builder for `GET /skinlib/list`.
 #[derive(Clone, Debug, Default, Serialize)]
-pub struct SkinlibListQuery {
+pub struct SkinlibQuery {
     pub filter: Option<SkinlibFilter>,
     pub sort: Option<SkinlibSort>,
     pub keyword: Option<String>,
@@ -51,7 +51,7 @@ pub struct SkinlibListQuery {
     pub page: Option<u32>,
 }
 
-impl SkinlibListQuery {
+impl SkinlibQuery {
     pub fn new() -> Self {
         Self::default()
     }

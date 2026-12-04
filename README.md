@@ -11,7 +11,7 @@ A unified, clean-room async Rust client for the Minecraft HTTP API ecosystem —
 ## Highlights
 
 - **Modular & Feature-Gated**: Enable only the platform modules and TLS backend you need via Cargo features.
-- **Shared `HttpCore` (`Arc`-backed)**: Configure connection pooling, `User-Agent`, timeouts, mirror routing, and retry policies once through `McApi` (or `HttpCore`) and clone zero-cost across every client.
+- **Shared `HttpClient` (`Arc`-backed)**: Configure connection pooling, `User-Agent`, timeouts, mirror routing, and retry policies once through `McApi` (or `HttpClient`) and clone zero-cost across every client.
 - **Unified Error Handling**: One `#[non_exhaustive]` `mcapi::Error` and `mcapi::Result<T>` across all modules, with helpers such as `status_code()`, `is_not_found()`, and `is_rate_limited()`.
 - **Mirror Routing & Strict Credential Isolation**: Built-in `Mirror::Bmclapi`, `Mirror::Mcim`, `Mirror::China`, `Mirror::Combined`, and `Mirror::Custom` prefix rewriting with multi-candidate fallback to official origins. Authenticated and mutating calls (`client.authed(token)`) always bypass mirrors so tokens and API keys never leak to third-party hosts.
 - **Resilient & Forward-Compatible**: Parses `Retry-After` and `X-Ratelimit-*` headers, supports opt-in 429/5xx/transport backoff retries with jitter, blocks HTTPS-to-HTTP redirect downgrades, uses forward-compatible `Unknown` enum variants, and redacts all credentials as `[REDACTED]` in `Debug` output.
@@ -46,11 +46,11 @@ Share one `reqwest::Client` connection pool, mirror strategy, and retry policy a
 use std::time::Duration;
 
 use mcapi::modrinth::models::{Facet, FacetBuilder, ProjectType, SearchQuery};
-use mcapi::{HttpCore, Mirror, ResiliencePolicy};
+use mcapi::{McApi, Mirror, ResiliencePolicy};
 
 #[tokio::main]
 async fn main() -> mcapi::Result<()> {
-    let api = HttpCore::builder()
+    let api = McApi::builder()
         .user_agent("my-launcher/1.0 (contact@example.com)")
         .mirror(Mirror::China)
         .resilience(
@@ -60,7 +60,7 @@ async fn main() -> mcapi::Result<()> {
                 .fallback_to_official(true),
         )
         .timeout(Duration::from_secs(20))
-        .build_api()?;
+        .build()?;
 
     // Mojang Piston Meta
     let manifest = api.mojang().version_manifest().await?;
@@ -112,7 +112,7 @@ async fn check_name_change(ms_access_token: &str) -> mcapi::Result<()> {
 Combine built-in presets or define custom URL prefix rewrites via `Mirror::Custom`:
 
 ```rust,no_run
-use mcapi::{HttpCore, Mirror, ResiliencePolicy, RewriteRule};
+use mcapi::{McApi, Mirror, ResiliencePolicy, RewriteRule};
 
 async fn custom_mirror_example() -> mcapi::Result<()> {
     let mirror = Mirror::Custom(vec![RewriteRule::new(
@@ -120,10 +120,10 @@ async fn custom_mirror_example() -> mcapi::Result<()> {
         "https://mirror.example.com/modrinth",
     )]);
 
-    let api = HttpCore::builder()
+    let api = McApi::builder()
         .mirror(mirror)
         .resilience(ResiliencePolicy::new().fallback_to_official(true))
-        .build_api()?;
+        .build()?;
 
     let project = api.modrinth().project("sodium").await?;
     println!("Loaded project: {}", project.title);
@@ -157,7 +157,7 @@ Enabling `ResiliencePolicy::fallback_to_official(true)` automatically falls back
 | `mojang` | via `full` | Microsoft OAuth2 (Device Code + PKCE) → XBL → XSTS (`XErr`) → Minecraft login, UUID/session lookup, Minecraft Services, Piston Meta, Launcher Content (`news.json`, `javaPatchNotes.json`) |
 | `modrinth` | via `full` | Modrinth v2 REST API (CNF facet search, projects, versions, SHA-1/512 hash lookup & update, tags, statistics, authenticated reads) |
 | `modrinth-write` | ❌ | Opt-in Modrinth v2 creator/mutation & multipart upload APIs (`create_project`, `create_version`, team/user management, payout withdrawal; enables `reqwest/multipart`) |
-| `curseforge` | via `full` | CurseForge Core API v1/v2 (search, mods/files, Murmur2 `cf_fingerprint` / `cf_fingerprint_file` / `cf_fingerprint_read_seek`, Minecraft versions/loaders, keyless mirror mode) |
+| `curseforge` | via `full` | CurseForge Core API v1/v2 (search, mods/files, Murmur2 `fingerprint` / `fingerprint_file` / `fingerprint_reader`, Minecraft versions/loaders, keyless mirror mode) |
 | `curseforge-cdn-fallback` | ❌ | Opt-in unofficial `edge.forgecdn.net` fallback URL synthesis (`File::edge_download_url`) when `download_url` is omitted (undocumented layout; bypasses author opt-out / ToS risk) |
 | `yggdrasil` | via `full` | Yggdrasil auth/session/profile client and ALI auto-discovery (`YggdrasilClient::discover`) |
 | `yggdrasil-authlib` | via `full` | `authlib-injector` build metadata client (`AuthlibInjectorClient`) |
@@ -167,13 +167,13 @@ Enabling `ResiliencePolicy::fallback_to_official(true)` automatically falls back
 | `bmclapi` | via `full` | Dedicated `BmclapiClient` for BMCLAPI Forge, NeoForge, LiteLoader, and OptiFine index endpoints |
 | `java` | via `full` | Mojang Official Java Runtimes (`all.json` + file manifests), Adoptium Temurin v3, Azul Zulu Metadata v1 |
 
-### Core & Optional Capabilities
+### Shared & Optional Capabilities
 
 | Feature | Default | Description |
 | :--- | :---: | :--- |
-| `http` | via modules | Shared `Arc`-backed `HttpCore`, `Mirror`, `ResiliencePolicy`, and `McApi` |
+| `http` | via modules | Shared `Arc`-backed `HttpClient`, `Mirror`, `ResiliencePolicy`, `McApi`, and `McApiBuilder` |
 | `profile` | via `mojang`/`yggdrasil` | Shared `ProfileProperty` and base64 textures payload decoding |
-| `stream` | ❌ | Enables `reqwest/stream` (`Response::bytes_stream`); `HttpCore::stream` + `Response::chunk()` already work without it |
+| `stream` | ❌ | Enables `reqwest/stream` (`Response::bytes_stream`); `HttpClient::stream` + `Response::chunk()` already work without it |
 | `tracing` | ❌ | Opt-in `tracing` debug/warn instrumentation for outbound requests, retries, and mirror fallback |
 
 ### TLS Backends

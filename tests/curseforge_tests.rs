@@ -7,10 +7,8 @@ use mcapi::curseforge::models::{
     FileStatus, GameVersionStatus, GameVersionTypeStatus, ModFilesQuery, ModLoaderType,
     ModSearchQuery, ModsSearchSortField, SortOrder,
 };
-use mcapi::curseforge::{
-    CurseForgeClient, cf_fingerprint, cf_fingerprint_file, cf_fingerprint_read_seek,
-};
-use mcapi::{Error, HttpCore, Mirror, ResiliencePolicy, RewriteRule};
+use mcapi::curseforge::{CurseForgeClient, fingerprint, fingerprint_file, fingerprint_reader};
+use mcapi::{Error, HttpClient, Mirror, ResiliencePolicy, RewriteRule};
 use serde_json::json;
 
 fn sample_file_json(id: u32, with_url: bool) -> serde_json::Value {
@@ -69,14 +67,14 @@ fn sample_mod_json(id: u32) -> serde_json::Value {
 }
 
 #[test]
-fn cf_fingerprint_strips_whitespace_and_streams_identically() {
+fn fingerprint_strips_whitespace_and_streams_identically() {
     // Empty input with seed=1 -> MurmurHash2("", 0, 1)
-    assert_eq!(cf_fingerprint(b""), 0x5bd1_5e36);
-    assert_eq!(cf_fingerprint(b" \t\r\n "), 0x5bd1_5e36);
+    assert_eq!(fingerprint(b""), 0x5bd1_5e36);
+    assert_eq!(fingerprint(b" \t\r\n "), 0x5bd1_5e36);
 
-    let clean = cf_fingerprint(b"hello_world");
+    let clean = fingerprint(b"hello_world");
     let padded_bytes = b"h e\tl\nl\ro_world ";
-    let padded = cf_fingerprint(padded_bytes);
+    let padded = fingerprint(padded_bytes);
     assert_eq!(clean, padded);
     assert_ne!(clean, 0);
 
@@ -89,11 +87,8 @@ fn cf_fingerprint_strips_whitespace_and_streams_identically() {
         &b"abcde"[..],
         &b"a b\tc\nd\re f g"[..],
     ] {
-        let expected = cf_fingerprint(sample);
-        assert_eq!(
-            cf_fingerprint_read_seek(Cursor::new(sample)).unwrap(),
-            expected
-        );
+        let expected = fingerprint(sample);
+        assert_eq!(fingerprint_reader(Cursor::new(sample)).unwrap(), expected);
     }
 
     // Large payload (> 128 KiB, crossing multiple 64 KiB streaming buffers) + file on disk
@@ -105,14 +100,14 @@ fn cf_fingerprint_strips_whitespace_and_streams_identically() {
             _ => (i % 251) as u8,
         })
         .collect();
-    let expected_large = cf_fingerprint(&large);
+    let expected_large = fingerprint(&large);
 
     // Seekable cursor starting at a non-zero offset hashes only the remainder
     let mut prefixed = b"IGNORED_PREFIX".to_vec();
     prefixed.extend_from_slice(&large);
     let mut cursor = Cursor::new(prefixed);
     cursor.seek(SeekFrom::Start(14)).unwrap();
-    assert_eq!(cf_fingerprint_read_seek(cursor).unwrap(), expected_large);
+    assert_eq!(fingerprint_reader(cursor).unwrap(), expected_large);
 
     let tmp_path = std::env::temp_dir().join(format!(
         "mcapi_cf_fp_test_{}_{}.bin",
@@ -120,7 +115,7 @@ fn cf_fingerprint_strips_whitespace_and_streams_identically() {
         expected_large
     ));
     std::fs::write(&tmp_path, &large).unwrap();
-    let file_fp = cf_fingerprint_file(&tmp_path).unwrap();
+    let file_fp = fingerprint_file(&tmp_path).unwrap();
     let _ = std::fs::remove_file(&tmp_path);
     assert_eq!(file_fp, expected_large);
 }
@@ -292,7 +287,7 @@ async fn curseforge_mirror_withholds_api_key_and_attaches_on_official_fallback()
         MockResponse::json(200, &json!({ "data": m }))
     });
 
-    let http = HttpCore::builder()
+    let http = HttpClient::builder()
         .mirror(Mirror::Custom(vec![RewriteRule::new(
             official_srv.base_url(),
             format!("{}/curseforge", mirror_srv.base_url()),
@@ -315,7 +310,7 @@ async fn curseforge_mirror_withholds_api_key_and_attaches_on_official_fallback()
     mirror_srv.on_get("/curseforge/v1/mods/999", |_| {
         MockResponse::json(200, &json!({ "data": sample_mod_json(999) }))
     });
-    let keyless = CurseForgeClient::with_mirror(Mirror::Custom(vec![RewriteRule::new(
+    let keyless = CurseForgeClient::keyless(Mirror::Custom(vec![RewriteRule::new(
         "https://api.curseforge.com",
         format!("{}/curseforge", mirror_srv.base_url()),
     )]))
@@ -401,7 +396,7 @@ async fn fingerprints_lookup_and_mirror_parse_fallback() {
         assert_eq!(req.header("x-api-key"), Some("secret-cf-key"));
         MockResponse::json(200, &json!({ "data": sample_mod_json(238222) }))
     });
-    let http = HttpCore::builder()
+    let http = HttpClient::builder()
         .mirror(Mirror::Custom(vec![RewriteRule::new(
             official_srv.base_url(),
             format!("{}/curseforge", mirror_srv.base_url()),
@@ -447,7 +442,7 @@ async fn curseforge_withholds_api_key_on_prefix_colliding_mirror_and_handles_opt
         MockResponse::json(200, &json!({ "data": mod_json }))
     });
 
-    let http = HttpCore::builder()
+    let http = HttpClient::builder()
         .mirror(Mirror::Custom(vec![RewriteRule::new(
             &official_base,
             &evil_mirror_base,
@@ -480,10 +475,7 @@ async fn curseforge_withholds_api_key_on_prefix_colliding_mirror_and_handles_opt
 async fn curseforge_fingerprint_io_error_and_keyless_mirror_skips_official_fallback() {
     // Missing file maps cleanly into mcapi::Error::Io
     let missing_path = std::env::temp_dir().join("mcapi_definitely_missing_cf_file_12345.jar");
-    assert!(matches!(
-        cf_fingerprint_file(&missing_path),
-        Err(Error::Io(_))
-    ));
+    assert!(matches!(fingerprint_file(&missing_path), Err(Error::Io(_))));
 
     // Keyless mirror client with fallback_to_official(true) must NOT fall back to official api.curseforge.com
     let mirror_srv = MockServer::start().await;
@@ -492,7 +484,7 @@ async fn curseforge_fingerprint_io_error_and_keyless_mirror_skips_official_fallb
         MockResponse::empty(502)
     });
 
-    let http = HttpCore::builder()
+    let http = HttpClient::builder()
         .mirror(Mirror::Custom(vec![RewriteRule::new(
             "https://api.curseforge.com",
             format!("{}/curseforge", mirror_srv.base_url()),

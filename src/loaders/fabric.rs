@@ -12,7 +12,7 @@ use crate::util::encode_path_segment;
 /// (`https://meta.fabricmc.net/v2/versions/loader/{game}/{loader}/{installer}/server/jar`).
 ///
 /// Apply [`crate::Mirror::rewrite_url`] / [`crate::Mirror::candidate_urls`] or pass directly
-/// to [`crate::HttpCore::stream`] for mirror routing and fallback.
+/// to [`crate::HttpClient::stream`] for mirror routing and fallback.
 pub fn fabric_server_jar_url(
     game_version: &str,
     loader_version: &str,

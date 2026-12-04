@@ -1,7 +1,7 @@
 use serde::Serialize;
 
 use super::Authed;
-use super::models::{BlessingUser, SignInResult};
+use super::models::{SignInResult, User};
 use crate::error::Result;
 
 #[derive(Serialize)]
@@ -14,7 +14,7 @@ impl<'a> Authed<'a> {
     }
 
     /// Fetches the authenticated user's profile via `GET /api/user`.
-    pub async fn current_user(&self) -> Result<BlessingUser> {
+    pub async fn current_user(&self) -> Result<User> {
         self.get_envelope("/user").await
     }
 

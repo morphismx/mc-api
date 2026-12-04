@@ -8,7 +8,7 @@ use mcapi::yggdrasil::authlib_injector::AuthlibInjectorClient;
 use mcapi::yggdrasil::models::{
     AuthenticateRequest, RefreshRequest, SignoutRequest, SkinModel, TextureType, TokenPairRequest,
 };
-use mcapi::{Error, HttpCore, McUuid};
+use mcapi::{Error, HttpClient, McUuid};
 #[cfg(feature = "yggdrasil-authlib")]
 use mcapi::{Mirror, RewriteRule};
 use serde_json::json;
@@ -157,11 +157,11 @@ async fn yggdrasil_client_auth_session_profile_and_texture_endpoints() {
 
     let client = YggdrasilClient::new(mock.base_url()).unwrap();
     assert!(matches!(
-        YggdrasilClient::from_http(HttpCore::new().unwrap(), "example.com/yggdrasil"),
+        YggdrasilClient::from_http(HttpClient::new().unwrap(), "example.com/yggdrasil"),
         Err(Error::Url(_))
     ));
     assert!(matches!(
-        YggdrasilClient::from_http(HttpCore::new().unwrap(), "ftp://example.com/yggdrasil"),
+        YggdrasilClient::from_http(HttpClient::new().unwrap(), "ftp://example.com/yggdrasil"),
         Err(Error::InvalidInput(_))
     ));
 
@@ -386,7 +386,7 @@ async fn authlib_injector_client_and_bmclapi_mirror() {
         format!("{}/mirrors/authlib-injector", mock.base_url()),
     )]);
     let ali = AuthlibInjectorClient::from_http(
-        HttpCore::builder().mirror(custom_mirror).build().unwrap(),
+        HttpClient::builder().mirror(custom_mirror).build().unwrap(),
     );
     assert_eq!(
         ali.http()

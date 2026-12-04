@@ -5,13 +5,13 @@ fn unified_mcapi_and_feature_modules() {
 
     #[cfg(feature = "http")]
     {
-        let api = mcapi::HttpCore::builder()
+        let api = mcapi::McApi::builder()
             .user_agent("mcapi-facade-test/0.1")
             .mirror(mcapi::Mirror::China)
-            .build_api()
+            .build()
             .unwrap();
         assert_eq!(api.http().user_agent(), "mcapi-facade-test/0.1");
-        let _from_http = mcapi::McApi::from(mcapi::HttpCore::new().unwrap());
+        let _from_http = mcapi::McApi::from(mcapi::HttpClient::new().unwrap());
 
         #[cfg(feature = "mojang")]
         {
@@ -40,8 +40,8 @@ fn unified_mcapi_and_feature_modules() {
             assert_eq!(mcapi::curseforge::models::MINECRAFT_GAME_ID, 432);
             let _idx_ty: Option<mcapi::curseforge::models::FileIndex> = None;
             assert_eq!(
-                mcapi::curseforge::murmur2::cf_fingerprint(b""),
-                mcapi::curseforge::cf_fingerprint(b"")
+                mcapi::curseforge::murmur2::fingerprint(b""),
+                mcapi::curseforge::fingerprint(b"")
             );
 
             let official_api = mcapi::McApi::new().unwrap();

@@ -540,7 +540,7 @@ async fn pkce_rfc7636_vector_and_auto_chunked_uuids_by_usernames() {
 
     let client = MojangClient::new().unwrap();
     let auth_url = client
-        .build_ms_authorize_url(
+        .ms_authorize_url(
             "client-id-123",
             "https://login.live.com/oauth20_desktop.srf",
             Some(&pkce),

@@ -4,7 +4,7 @@ use super::Authed;
 use super::models::{
     CreateVersionRequest, ModifyVersionRequest, ScheduleVersionRequest, UploadFile,
 };
-use super::models::{Version, VersionListQuery};
+use super::models::{Version, VersionsQuery};
 use super::{ModrinthClient, encode_id_or_slug};
 use crate::error::Result;
 use crate::util::encode_path_segment;
@@ -14,7 +14,7 @@ impl ModrinthClient {
     pub async fn project_versions(
         &self,
         id_or_slug: &str,
-        query: Option<&VersionListQuery>,
+        query: Option<&VersionsQuery>,
     ) -> Result<Vec<Version>> {
         let seg = encode_id_or_slug(id_or_slug)?;
         let path = format!("/project/{seg}/version");

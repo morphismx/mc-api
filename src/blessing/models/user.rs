@@ -55,18 +55,18 @@ impl<'de> Deserialize<'de> for UserPermission {
 
 /// Token response returned inside `POST /api/auth/login`.
 #[derive(Clone, Deserialize, Serialize)]
-pub struct LoginData {
+pub struct LoginResponse {
     pub token: String,
 }
 
-crate::util::impl_redacted_debug!(LoginData {
+crate::util::impl_redacted_debug!(LoginResponse {
     ;
     redacted: token,
 });
 
 /// User account details returned by `GET /api/user`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct BlessingUser {
+pub struct User {
     pub uid: u64,
     pub email: String,
     pub nickname: String,
@@ -92,7 +92,7 @@ pub struct SignInResult {
 
 /// Player character entry belonging to a Blessing Skin account (`/api/players`).
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct BlessingPlayer {
+pub struct Player {
     pub pid: u64,
     pub uid: u64,
     pub name: String,

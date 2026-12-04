@@ -5,7 +5,7 @@ use mcapi::java::models::{
     AdoptiumAssetQuery, AdoptiumImageType, AzulPackageQuery, MojangPlatform, MojangRuntimeFile,
 };
 use mcapi::java::{DEFAULT_MOJANG_ALL_JSON_URL, JavaClient};
-use mcapi::{HttpCore, Mirror, RewriteRule};
+use mcapi::{HttpClient, Mirror, RewriteRule};
 use serde_json::json;
 
 #[tokio::test]
@@ -200,7 +200,7 @@ async fn mojang_java_runtimes_adoptium_and_azul_endpoints() {
     assert_eq!(MojangPlatform::WindowsX64.as_str(), "windows-x64");
 
     // Mirror rewriting verification for Mojang launchermeta all.json
-    let http = HttpCore::builder()
+    let http = HttpClient::builder()
         .mirror(Mirror::Custom(vec![RewriteRule::new(
             DEFAULT_MOJANG_ALL_JSON_URL,
             format!(

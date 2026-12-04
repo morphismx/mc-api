@@ -28,7 +28,7 @@ impl GameProfile {
 /// Minimal profile entry returned by `POST /api/profiles/minecraft`.
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct ProfileLookupEntry {
+pub struct NameUuidEntry {
     pub id: McUuid,
     pub name: String,
 }

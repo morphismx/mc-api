@@ -5,7 +5,7 @@ use crate::error::Result;
 
 /// Forge build entry returned by BMCLAPI `/forge/minecraft/{mcversion}`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct BmclapiForgeEntry {
+pub struct ForgeEntry {
     #[serde(rename = "_id", default)]
     pub id: Option<String>,
     pub build: u32,
@@ -17,12 +17,12 @@ pub struct BmclapiForgeEntry {
     #[serde(default)]
     pub modified: Option<String>,
     #[serde(default)]
-    pub files: Vec<BmclapiForgeFile>,
+    pub files: Vec<ForgeFile>,
 }
 
-/// Individual downloadable artifact entry inside [`BmclapiForgeEntry`].
+/// Individual downloadable artifact entry inside [`ForgeEntry`].
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct BmclapiForgeFile {
+pub struct ForgeFile {
     pub format: String,
     pub category: String,
     #[serde(default)]
@@ -32,7 +32,7 @@ pub struct BmclapiForgeFile {
 /// NeoForge build entry returned by BMCLAPI `/neoforge/list/{mcversion}`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BmclapiNeoForgeEntry {
+pub struct NeoForgeEntry {
     #[serde(rename = "_id", default)]
     pub id: Option<String>,
     pub raw_version: String,
@@ -45,7 +45,7 @@ pub struct BmclapiNeoForgeEntry {
 
 /// LiteLoader build entry returned by BMCLAPI `/liteloader/list`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct BmclapiLiteLoaderEntry {
+pub struct LiteLoaderEntry {
     pub version: String,
     #[serde(rename = "mcversion")]
     pub mc_version: String,
@@ -57,7 +57,7 @@ pub struct BmclapiLiteLoaderEntry {
 
 /// OptiFine version entry returned by BMCLAPI `/optifine/{mcversion}` and `/optifine/versionlist`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct OptiFineVersionEntry {
+pub struct OptiFineEntry {
     #[serde(rename = "_id", default)]
     pub id: Option<String>,
     #[serde(rename = "mcversion")]
@@ -68,10 +68,10 @@ pub struct OptiFineVersionEntry {
     pub filename: String,
 }
 
-impl OptiFineVersionEntry {
-    /// Builds the BMCLAPI download URL (`<bmclapi_base>/optifine/{mcversion}/{type}/{patch}`).
-    pub fn bmclapi_download_url(&self, bmclapi_base: &str) -> Result<Url> {
-        let base = bmclapi_base.trim_end_matches('/');
+impl OptiFineEntry {
+    /// Builds the BMCLAPI download URL (`<base_url>/optifine/{mcversion}/{type}/{patch}`).
+    pub fn download_url(&self, base_url: &str) -> Result<Url> {
+        let base = base_url.trim_end_matches('/');
         let mc = crate::util::encode_path_segment(&self.mc_version)?;
         let kind = crate::util::encode_path_segment(&self.optifine_type)?;
         let patch = crate::util::encode_path_segment(&self.patch)?;

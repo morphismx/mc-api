@@ -10,8 +10,8 @@ pub use misc::{ForgePromos, ForgeUpdates, Statistics};
 #[cfg(feature = "modrinth-write")]
 #[cfg_attr(docsrs, doc(cfg(feature = "modrinth-write")))]
 pub use project::{
-    BulkEditProjectsRequest, CreateProjectRequest, GalleryImageParams, ModifyGalleryImageParams,
-    ModifyProjectRequest, ScheduleProjectRequest, UploadFile,
+    AddGalleryImageRequest, BulkEditProjectsRequest, CreateProjectRequest,
+    ModifyGalleryImageRequest, ModifyProjectRequest, ScheduleProjectRequest, UploadFile,
 };
 pub use project::{
     DonationLink, GalleryImage, LicenseRef, ModeratorMessage, Project, ProjectDependencies,
@@ -36,5 +36,5 @@ pub use user::{PayoutData, PayoutEntry, PayoutHistory, User, UserRole};
 pub use version::{CreateVersionRequest, ModifyVersionRequest, ScheduleVersionRequest};
 pub use version::{
     Dependency, DependencyType, FileHashes, FileType, HashAlgorithm, LatestVersionRequest,
-    LatestVersionsRequest, Version, VersionFile, VersionListQuery, VersionStatus, VersionType,
+    LatestVersionsRequest, Version, VersionFile, VersionStatus, VersionType, VersionsQuery,
 };

@@ -1,7 +1,7 @@
 mod common;
 
 use common::{MockResponse, MockServer};
-use mcapi::{Error, HttpCore, McUuid, Mirror, ResiliencePolicy, RewriteRule};
+use mcapi::{Error, HttpClient, McApi, McUuid, Mirror, ResiliencePolicy, RewriteRule};
 
 #[test]
 fn mc_uuid_roundtrip_and_offline_player() {
@@ -130,7 +130,7 @@ async fn stream_routes_through_mirror_and_falls_back_to_official() {
         body: payload_clone.clone(),
     });
 
-    let core = HttpCore::builder()
+    let http = HttpClient::builder()
         .mirror(Mirror::Custom(vec![RewriteRule::new(
             official_srv.base_url(),
             mirror_srv.base_url(),
@@ -144,12 +144,26 @@ async fn stream_routes_through_mirror_and_falls_back_to_official() {
         .unwrap();
 
     let official_url = format!("{}/libs/example.jar", official_srv.base_url());
-    let mut resp = core.stream(&official_url).await.unwrap();
+    let mut resp = http.stream(&official_url).await.unwrap();
     let mut collected = Vec::new();
     while let Some(chunk) = resp.chunk().await.unwrap() {
         collected.extend_from_slice(&chunk);
     }
     assert_eq!(collected, payload);
+}
+
+#[test]
+fn mcapi_builder_configures_http_client_and_reqwest_client() {
+    let api = McApi::builder()
+        .user_agent("mcapi-builder-test/1.0")
+        .mirror(Mirror::China)
+        .resilience(ResiliencePolicy::new().fallback_to_official(true))
+        .build()
+        .unwrap();
+    assert_eq!(api.http().user_agent(), "mcapi-builder-test/1.0");
+    assert_eq!(api.http().mirror(), &Mirror::China);
+    assert!(api.http().resilience().fallback_to_official);
+    let _raw: &reqwest::Client = api.http().reqwest_client();
 }
 
 #[test]

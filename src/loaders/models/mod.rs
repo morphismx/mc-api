@@ -13,7 +13,7 @@ pub use fabric::{
 };
 pub use forge::{ForgeArtifactVersion, ForgePromotions};
 pub use liteloader::{LiteLoaderArtifact, LiteLoaderManifest, LiteLoaderMcVersions};
-pub use maven::{MavenMetadata, MavenVersionList, MavenVersioning, build_maven_artifact_url};
+pub use maven::{MavenMetadata, MavenVersionList, MavenVersioning};
 pub use neoforge::NeoForgeVersion;
 pub use quilt::{
     QuiltAllVersions, QuiltGameVersion, QuiltHashedVersion, QuiltInstallerVersion,

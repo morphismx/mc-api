@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::error::Result;
-use crate::http::HttpCore;
+use crate::http::HttpClient;
 use crate::util::trim_trailing_slash;
 
 pub const DEFAULT_BASE_URL: &str = "https://authlib-injector.yushi.moe";
@@ -12,16 +12,16 @@ pub const DEFAULT_BASE_URL: &str = "https://authlib-injector.yushi.moe";
 /// Client for the `authlib-injector` download & metadata API (`https://authlib-injector.yushi.moe`).
 #[derive(Clone, Debug)]
 pub struct AuthlibInjectorClient {
-    http: HttpCore,
+    http: HttpClient,
     base_url: Option<String>,
 }
 
 impl AuthlibInjectorClient {
     pub fn new() -> Result<Self> {
-        Ok(Self::from_http(HttpCore::new()?))
+        Ok(Self::from_http(HttpClient::new()?))
     }
 
-    pub const fn from_http(http: HttpCore) -> Self {
+    pub const fn from_http(http: HttpClient) -> Self {
         Self {
             http,
             base_url: None,
@@ -34,7 +34,7 @@ impl AuthlibInjectorClient {
         self
     }
 
-    pub fn http(&self) -> &HttpCore {
+    pub fn http(&self) -> &HttpClient {
         &self.http
     }
 

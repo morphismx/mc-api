@@ -110,9 +110,9 @@ impl ResiliencePolicy {
     }
 }
 
-/// Builder for [`HttpCore`].
+/// Builder for [`HttpClient`].
 #[derive(Clone, Debug)]
-pub struct HttpCoreBuilder {
+pub struct HttpClientBuilder {
     user_agent: String,
     mirror: Mirror,
     resilience: ResiliencePolicy,
@@ -121,13 +121,13 @@ pub struct HttpCoreBuilder {
     default_headers: HeaderMap,
 }
 
-impl Default for HttpCoreBuilder {
+impl Default for HttpClientBuilder {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl HttpCoreBuilder {
+impl HttpClientBuilder {
     pub fn new() -> Self {
         Self {
             user_agent: concat!("mcapi/", env!("CARGO_PKG_VERSION")).to_string(),
@@ -171,12 +171,12 @@ impl HttpCoreBuilder {
     ///
     /// Note: `user_agent`, `timeout`, and `default_header` configure the internally constructed
     /// `reqwest::Client` and are bypassed when an external `reqwest::Client` is provided.
-    pub fn client(mut self, client: Client) -> Self {
+    pub fn reqwest_client(mut self, client: Client) -> Self {
         self.client = Some(client);
         self
     }
 
-    pub fn build(self) -> Result<HttpCore> {
+    pub fn build(self) -> Result<HttpClient> {
         let client = match self.client {
             Some(client) => client,
             None => Client::builder()
@@ -187,8 +187,8 @@ impl HttpCoreBuilder {
                 .build()?,
         };
 
-        Ok(HttpCore {
-            inner: Arc::new(HttpCoreInner {
+        Ok(HttpClient {
+            inner: Arc::new(HttpClientInner {
                 client,
                 mirror: self.mirror,
                 resilience: self.resilience,
@@ -196,15 +196,10 @@ impl HttpCoreBuilder {
             }),
         })
     }
-
-    /// Builds an [`crate::McApi`] facade backed by the configured [`HttpCore`].
-    pub fn build_api(self) -> Result<crate::McApi> {
-        Ok(crate::McApi::from_http(self.build()?))
-    }
 }
 
 #[derive(Debug)]
-struct HttpCoreInner {
+struct HttpClientInner {
     client: Client,
     mirror: Mirror,
     resilience: ResiliencePolicy,
@@ -214,20 +209,21 @@ struct HttpCoreInner {
 /// Shared, cheaply cloneable (`Arc`-backed) HTTP client wrapper adding mirror routing,
 /// rate-limit inspection, optional retries, and official-origin fallback on top of `reqwest::Client`.
 #[derive(Clone, Debug)]
-pub struct HttpCore {
-    inner: Arc<HttpCoreInner>,
+pub struct HttpClient {
+    inner: Arc<HttpClientInner>,
 }
 
-impl HttpCore {
+impl HttpClient {
     pub fn new() -> Result<Self> {
-        HttpCoreBuilder::new().build()
+        HttpClientBuilder::new().build()
     }
 
-    pub fn builder() -> HttpCoreBuilder {
-        HttpCoreBuilder::new()
+    pub fn builder() -> HttpClientBuilder {
+        HttpClientBuilder::new()
     }
 
-    pub fn client(&self) -> &Client {
+    /// Returns the underlying `reqwest::Client`.
+    pub fn reqwest_client(&self) -> &Client {
         &self.inner.client
     }
 
@@ -796,7 +792,7 @@ mod tests {
     use common::{MockResponse, MockServer};
     use serde_json::json;
 
-    use super::{HttpCore, ResiliencePolicy};
+    use super::{HttpClient, ResiliencePolicy};
     use crate::Error;
     use crate::mirror::{Mirror, RewriteRule};
 
@@ -810,9 +806,9 @@ mod tests {
                 .with_header("X-Ratelimit-Remaining", "0"),
         );
 
-        let core = HttpCore::new().unwrap();
+        let http = HttpClient::new().unwrap();
         let url = format!("{}/test", server.base_url());
-        let err = core.get_text(&url).await.unwrap_err();
+        let err = http.get_text(&url).await.unwrap_err();
         match err {
             Error::RateLimitExceeded {
                 retry_after_secs,
@@ -828,7 +824,7 @@ mod tests {
 
         // 429 without Retry-After / X-Ratelimit-Reset yields retry_after_secs: None
         server.enqueue(MockResponse::text(429, "no headers"));
-        let err_none = core.get_text(&url).await.unwrap_err();
+        let err_none = http.get_text(&url).await.unwrap_err();
         assert!(matches!(
             err_none,
             Error::RateLimitExceeded {
@@ -842,7 +838,7 @@ mod tests {
         server.enqueue(MockResponse::text(429, "no headers"));
         server.enqueue(MockResponse::json(200, &json!({ "ok": true })));
 
-        let retrying = HttpCore::builder()
+        let retrying = HttpClient::builder()
             .resilience(
                 ResiliencePolicy::new()
                     .auto_retry_rate_limit(true)
@@ -866,7 +862,7 @@ mod tests {
             MockResponse::json(200, &json!({ "source": "official" }))
         });
 
-        let core = HttpCore::builder()
+        let http = HttpClient::builder()
             .mirror(Mirror::Custom(vec![RewriteRule::new(
                 official_srv.base_url(),
                 mirror_srv.base_url(),
@@ -875,7 +871,7 @@ mod tests {
             .build()
             .unwrap();
 
-        let val: serde_json::Value = core
+        let val: serde_json::Value = http
             .get_json(&format!("{}/data.json", official_srv.base_url()))
             .await
             .unwrap();
@@ -897,7 +893,7 @@ mod tests {
             MockResponse::json(200, &json!({ "body": req.body_text() }))
         });
 
-        let core = HttpCore::builder()
+        let http = HttpClient::builder()
             .mirror(Mirror::Custom(vec![RewriteRule::new(
                 official_srv.base_url(),
                 mirror_srv.base_url(),
@@ -907,7 +903,7 @@ mod tests {
             .unwrap();
 
         let url = format!("{}/item.json", official_srv.base_url());
-        let val: Option<serde_json::Value> = core
+        let val: Option<serde_json::Value> = http
             .send_optional_json(&url, |c, target| c.get(target))
             .await
             .unwrap();
@@ -915,7 +911,7 @@ mod tests {
 
         let direct_url = format!("{}/secret", official_srv.base_url());
         let payload = json!({ "tok": "abc" });
-        let raw_resp = core
+        let raw_resp = http
             .send_direct(&direct_url, |c, target| c.post(target).json(&payload))
             .await
             .unwrap();
@@ -930,8 +926,8 @@ mod tests {
         let chinese_err = "错误".repeat(100); // 600 UTF-8 bytes, 240th byte is inside a 3-byte char
         server.enqueue(MockResponse::text(500, chinese_err));
 
-        let core = HttpCore::new().unwrap();
-        let err = core
+        let http = HttpClient::new().unwrap();
+        let err = http
             .get_text(&format!("{}/utf8", server.base_url()))
             .await
             .unwrap_err();
@@ -963,7 +959,7 @@ mod tests {
             MockResponse::json(200, &json!({ "source": "official-opt" }))
         });
 
-        let core = HttpCore::builder()
+        let http = HttpClient::builder()
             .mirror(Mirror::Custom(vec![RewriteRule::new(
                 official_srv.base_url(),
                 mirror_srv.base_url(),
@@ -972,13 +968,13 @@ mod tests {
             .build()
             .unwrap();
 
-        let v_get: serde_json::Value = core
+        let v_get: serde_json::Value = http
             .get_json(&format!("{}/data.json", official_srv.base_url()))
             .await
             .unwrap();
         assert_eq!(v_get["source"], "official-get");
 
-        let v_post: serde_json::Value = core
+        let v_post: serde_json::Value = http
             .post_json(
                 &format!("{}/batch", official_srv.base_url()),
                 &json!({ "ids": [1] }),
@@ -987,7 +983,7 @@ mod tests {
             .unwrap();
         assert_eq!(v_post["source"], "official-post");
 
-        let v_opt: Option<serde_json::Value> = core
+        let v_opt: Option<serde_json::Value> = http
             .send_optional_json(
                 &format!("{}/optional.json", official_srv.base_url()),
                 |c, u| c.get(u),
@@ -997,7 +993,7 @@ mod tests {
         assert_eq!(v_opt.unwrap()["source"], "official-opt");
 
         // Disabled fallback surfaces the decode error directly
-        let no_fallback = HttpCore::builder()
+        let no_fallback = HttpClient::builder()
             .mirror(Mirror::Custom(vec![RewriteRule::new(
                 official_srv.base_url(),
                 mirror_srv.base_url(),
@@ -1018,9 +1014,9 @@ mod tests {
         server.enqueue(MockResponse::text(502, "X".repeat(256 * 1024)));
         server.enqueue(MockResponse::text(500, "错误".repeat(20_000)));
 
-        let core = HttpCore::new().unwrap();
+        let http = HttpClient::new().unwrap();
 
-        let ascii_err = core
+        let ascii_err = http
             .get_text(&format!("{}/big-ascii", server.base_url()))
             .await
             .unwrap_err();
@@ -1037,7 +1033,7 @@ mod tests {
             other => panic!("expected ApiStatus 502, got {other:?}"),
         }
 
-        let utf8_err = core
+        let utf8_err = http
             .get_text(&format!("{}/big-utf8", server.base_url()))
             .await
             .unwrap_err();
@@ -1073,7 +1069,7 @@ mod tests {
             MockResponse::json(200, &json!({ "from": "official" }))
         });
 
-        let no_official_core = HttpCore::builder()
+        let no_official_http = HttpClient::builder()
             .mirror(Mirror::Combined(vec![
                 Mirror::Custom(vec![RewriteRule::new(
                     official.base_url(),
@@ -1089,19 +1085,19 @@ mod tests {
             .unwrap();
 
         let url = format!("{}/item.json", official.base_url());
-        let val: serde_json::Value = no_official_core.get_json(&url).await.unwrap();
+        let val: serde_json::Value = no_official_http.get_json(&url).await.unwrap();
         assert_eq!(val["from"], "mirror_b");
         assert_eq!(mirror_a.recorded_requests().len(), 1);
         assert_eq!(mirror_b.recorded_requests().len(), 1);
         assert!(official.recorded_requests().is_empty());
 
         mirror_b.on_get("/item.json", |_| MockResponse::empty(503));
-        let with_official_core = HttpCore::builder()
-            .mirror(no_official_core.mirror().clone())
+        let with_official_http = HttpClient::builder()
+            .mirror(no_official_http.mirror().clone())
             .resilience(ResiliencePolicy::new().fallback_to_official(true))
             .build()
             .unwrap();
-        let val2: serde_json::Value = with_official_core.get_json(&url).await.unwrap();
+        let val2: serde_json::Value = with_official_http.get_json(&url).await.unwrap();
         assert_eq!(val2["from"], "official");
         assert_eq!(official.recorded_requests().len(), 1);
 
@@ -1124,11 +1120,11 @@ mod tests {
             second.flush().await.unwrap();
         });
 
-        let transport_core = HttpCore::builder()
+        let transport_http = HttpClient::builder()
             .resilience(ResiliencePolicy::new().retry_transport(true).max_retries(1))
             .build()
             .unwrap();
-        let ok_val: serde_json::Value = transport_core
+        let ok_val: serde_json::Value = transport_http
             .get_json(&format!("http://127.0.0.1:{port}/retry"))
             .await
             .unwrap();
@@ -1141,7 +1137,7 @@ mod tests {
         let mirror_srv = MockServer::start().await;
         let official_srv = MockServer::start().await;
 
-        let core = HttpCore::builder()
+        let http = HttpClient::builder()
             .mirror(Mirror::Custom(vec![RewriteRule::new(
                 official_srv.base_url(),
                 mirror_srv.base_url(),
@@ -1158,7 +1154,7 @@ mod tests {
 
         // 1. send_direct MUST NOT retry 5xx (non-idempotent mutations)
         official_srv.enqueue(MockResponse::text(503, "unavailable"));
-        let err = core
+        let err = http
             .send_direct(&format!("{}/mutate", official_srv.base_url()), |c, u| {
                 c.post(u)
             })
@@ -1171,7 +1167,7 @@ mod tests {
         // 2. send_direct DOES retry 429 when auto_retry_rate_limit is enabled
         official_srv.enqueue(MockResponse::text(429, "slow down").with_header("Retry-After", "0"));
         official_srv.enqueue(MockResponse::json(200, &json!({ "mutated": true })));
-        let resp = core
+        let resp = http
             .send_direct(&format!("{}/mutate", official_srv.base_url()), |c, u| {
                 c.post(u)
             })
@@ -1184,7 +1180,7 @@ mod tests {
         // 3. send_direct_idempotent DOES retry 5xx while still bypassing Mirror
         official_srv.enqueue(MockResponse::text(503, "transient"));
         official_srv.enqueue(MockResponse::json(200, &json!({ "ok": true })));
-        let read_resp = core
+        let read_resp = http
             .send_direct_idempotent(&format!("{}/read", official_srv.base_url()), |c, u| {
                 c.get(u)
             })

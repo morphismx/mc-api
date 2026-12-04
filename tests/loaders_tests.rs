@@ -3,13 +3,12 @@ mod common;
 use common::{MockResponse, MockServer};
 use mcapi::loaders::models::{
     ForgeArtifactVersion, ForgePromotions, LoaderMainClass, NeoForgeVersion,
-    build_maven_artifact_url,
 };
 use mcapi::loaders::{
     LoadersClient, fabric_server_jar_url, forge_installer_url, forge_installer_url_with_branch,
-    neoforge_installer_url,
+    maven_artifact_url, neoforge_installer_url,
 };
-use mcapi::{Error, HttpCore, Mirror, ResiliencePolicy, RewriteRule};
+use mcapi::{Error, HttpClient, Mirror, ResiliencePolicy, RewriteRule};
 use serde_json::json;
 
 #[test]
@@ -314,7 +313,7 @@ async fn loaders_xml_parse_failure_on_mirror_falls_back_to_official() {
         )
     });
 
-    let http = HttpCore::builder()
+    let http = HttpClient::builder()
         .mirror(Mirror::Custom(vec![RewriteRule::new(
             official_srv.base_url(),
             mirror_srv.base_url(),
@@ -357,7 +356,7 @@ fn forge_and_maven_url_builders_encode_once_and_validate_inputs() {
     ] {
         assert!(
             matches!(
-                build_maven_artifact_url(
+                maven_artifact_url(
                     "https://maven.example.com",
                     bad_group,
                     "mod",

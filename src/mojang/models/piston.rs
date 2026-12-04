@@ -268,7 +268,7 @@ impl AssetObject {
     /// (`https://resources.download.minecraft.net/<hash[0..2]>/<hash>`).
     ///
     /// Apply [`crate::Mirror::rewrite_url`] / [`crate::Mirror::candidate_urls`] or pass directly
-    /// to [`crate::HttpCore::stream`] for mirror routing and fallback.
+    /// to [`crate::HttpClient::stream`] for mirror routing and fallback.
     pub fn download_url(&self) -> Option<Url> {
         let rel = self.relative_path()?;
         Url::parse(&format!("https://resources.download.minecraft.net/{rel}")).ok()

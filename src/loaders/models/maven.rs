@@ -44,7 +44,7 @@ pub struct MavenVersionList {
 }
 
 /// Builds a Maven repository URL for `<repo_base>/<group_path>/<artifact>/<version>/<artifact>-<version>[-<classifier>].<ext>`.
-pub fn build_maven_artifact_url(
+pub fn maven_artifact_url(
     repo_base: &str,
     group_id: &str,
     artifact_id: &str,

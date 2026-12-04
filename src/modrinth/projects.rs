@@ -3,8 +3,8 @@ use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 
 #[cfg(feature = "modrinth-write")]
 use super::models::{
-    BulkEditProjectsRequest, CreateProjectRequest, GalleryImageParams, ModifyGalleryImageParams,
-    ModifyProjectRequest, ScheduleProjectRequest, UploadFile,
+    AddGalleryImageRequest, BulkEditProjectsRequest, CreateProjectRequest,
+    ModifyGalleryImageRequest, ModifyProjectRequest, ScheduleProjectRequest, UploadFile,
 };
 use super::models::{Project, ProjectDependencies, ProjectValidity, SearchQuery, SearchResults};
 #[cfg(feature = "modrinth-write")]
@@ -113,7 +113,7 @@ impl<'a> Authed<'a> {
     pub async fn add_gallery_image(
         &self,
         id_or_slug: &str,
-        params: &GalleryImageParams,
+        req: &AddGalleryImageRequest,
         bytes: Vec<u8>,
         content_type: &str,
     ) -> Result<()> {
@@ -127,7 +127,7 @@ impl<'a> Authed<'a> {
                     .post(target)
                     .header(AUTHORIZATION, auth)
                     .header(CONTENT_TYPE, content_type)
-                    .query(params)
+                    .query(req)
                     .body(bytes)
             })
             .await?;
@@ -138,11 +138,11 @@ impl<'a> Authed<'a> {
     pub async fn modify_gallery_image(
         &self,
         id_or_slug: &str,
-        params: &ModifyGalleryImageParams,
+        req: &ModifyGalleryImageRequest,
     ) -> Result<()> {
         let seg = encode_id_or_slug(id_or_slug)?;
         self.send_authed(&format!("/project/{seg}/gallery"), |c, t| {
-            c.patch(t).query(params)
+            c.patch(t).query(req)
         })
         .await?;
         Ok(())

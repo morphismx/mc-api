@@ -3,7 +3,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::models::{
-    BlessingEnvelope, LoginData, PaginatedList, SkinlibItem, SkinlibListQuery, TextureDetail,
+    BlessingEnvelope, LoginResponse, PaginatedList, SkinlibItem, SkinlibQuery, TextureDetail,
 };
 use super::{ACCEPT_JSON, BlessingClient, unwrap_envelope};
 use crate::error::Result;
@@ -17,7 +17,7 @@ struct LoginBody<'a> {
 impl BlessingClient {
     /// Authenticates a user with email/username and password via `POST /api/auth/login`,
     /// returning a Bearer token for `client.authed(token)`.
-    pub async fn login(&self, identification: &str, password: &str) -> Result<LoginData> {
+    pub async fn login(&self, identification: &str, password: &str) -> Result<LoginResponse> {
         self.post_public_envelope(
             "/auth/login",
             &LoginBody {
@@ -29,7 +29,7 @@ impl BlessingClient {
     }
 
     /// Searches or lists public textures in the skin library via `GET /skinlib/list`.
-    pub async fn skinlib(&self, query: &SkinlibListQuery) -> Result<PaginatedList<SkinlibItem>> {
+    pub async fn skinlib(&self, query: &SkinlibQuery) -> Result<PaginatedList<SkinlibItem>> {
         let url = format!("{}/skinlib/list", self.site_url);
         let resp = self
             .http

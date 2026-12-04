@@ -96,7 +96,7 @@ async fn bmclapi_client_endpoints_and_optifine_download_url() {
     );
     assert_eq!(
         optifine[0]
-            .bmclapi_download_url("https://bmclapi2.bangbang93.com")
+            .download_url("https://bmclapi2.bangbang93.com")
             .unwrap()
             .as_str(),
         "https://bmclapi2.bangbang93.com/optifine/1.20.1/HD_U/I6"

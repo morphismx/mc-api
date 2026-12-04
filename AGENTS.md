@@ -15,14 +15,14 @@ Engineering guide for AI coding agents and maintainers working on `mcapi`.
 src/
 ├── lib.rs            # Crate root, feature-gated module exports, McApi facade
 ├── error.rs          # Unified #[non_exhaustive] Error enum and Result<T>
-├── http.rs           # Arc-backed HttpCore, ResiliencePolicy, mirror fallback, rate-limit/retry, redirect & error body guards
+├── http.rs           # Arc-backed HttpClient, ResiliencePolicy, mirror fallback, rate-limit/retry, redirect & error body guards
 ├── mirror.rs         # Mirror presets (Official, Bmclapi, Mcim, China, Combined, Custom) & RewriteRule
 ├── profile.rs        # Shared ProfileProperty and base64 textures payload decoding (feature = "profile")
 ├── util.rs           # Internal path encoding, URL helpers, define_authed!, impl_redacted_debug!
 ├── uuid.rs           # McUuid (undashed/hyphenated serde + offline_player MD5 v3)
 ├── mojang/           # MS OAuth2, XBL/XSTS, Minecraft Services, Piston Meta, Launcher Content
 ├── modrinth/         # Modrinth v2 REST API (+ opt-in modrinth-write mutations/uploads)
-├── curseforge/       # CurseForge Core API v1/v2 + streaming Murmur2 cf_fingerprint
+├── curseforge/       # CurseForge Core API v1/v2 + streaming Murmur2 fingerprint
 ├── yggdrasil/        # Yggdrasil auth/session/profile, ALI discovery, authlib-injector, optional RSA verify
 ├── blessing/         # Blessing Skin v6 REST API + CustomSkinLoader endpoints
 ├── loaders/          # Fabric, Quilt, Forge, NeoForge, LiteLoader metadata clients
@@ -43,14 +43,14 @@ tests/
 
 Follow these invariants strictly when adding or modifying code:
 
-1. **Shared `HttpCore` & `McApi` Facade**
-   - Every platform client wraps an `Arc`-backed `HttpCore` and must be cheaply cloneable.
-   - Standard client constructors: `::new()`, `::from_http(HttpCore)`, `::with_base_url(...)` (for testability/custom hosts where applicable), and `::http(&self) -> &HttpCore`.
-   - Expose new platform clients on `McApi` in `src/lib.rs` with matching feature gates.
+1. **Shared `HttpClient` & `McApi` Facade**
+   - Every platform client wraps an `Arc`-backed `HttpClient` and must be cheaply cloneable.
+   - Standard client constructors: `::new()`, `::from_http(HttpClient)`, `::with_base_url(...)` (for testability/custom hosts where applicable), and `::http(&self) -> &HttpClient`.
+   - Expose new platform clients on `McApi` in `src/lib.rs` with matching feature gates (and construct via `McApi::builder()` / `McApiBuilder`).
 
 2. **Strict Credential Isolation (Never Leak Secrets to Mirrors)**
-   - Public read endpoints use mirror-aware `HttpCore` helpers (`get_json`, `get_json_query`, `post_json`, `get_text`, `get_text_parsed`, `send_with`, `send_json_with`, `send_optional_json`).
-   - Authenticated or mutating endpoints **must** live on a module-local `Authed<'a>` view generated via `crate::util::define_authed!` and **must** use direct `HttpCore` helpers so requests always hit the official origin directly and never pass through `Mirror` rewriting: use `send_direct` or `send_direct_oneshot` for non-idempotent mutations (never retried on transport/5xx errors), and `send_direct_idempotent` for idempotent authenticated reads.
+   - Public read endpoints use mirror-aware `HttpClient` helpers (`get_json`, `get_json_query`, `post_json`, `get_text`, `get_text_parsed`, `send_with`, `send_json_with`, `send_optional_json`).
+   - Authenticated or mutating endpoints **must** live on a module-local `Authed<'a>` view generated via `crate::util::define_authed!` and **must** use direct `HttpClient` helpers so requests always hit the official origin directly and never pass through `Mirror` rewriting: use `send_direct` or `send_direct_oneshot` for non-idempotent mutations (never retried on transport/5xx errors), and `send_direct_idempotent` for idempotent authenticated reads.
    - For CurseForge, `x-api-key` may only be sent to official upstream hosts and never forwarded to third-party mirrors.
 
 3. **Secret Redaction**
@@ -70,7 +70,7 @@ Follow these invariants strictly when adding or modifying code:
 
 6. **Idiomatic Rust Naming & Query Builders**
    - Read-only client queries use noun/plural-noun names without `get_`, `list_`, or `lookup_` prefixes (e.g. `project`, `projects`, `categories`, `mod_info`, `skinlib`, `profiles_by_names`). Keep explicit verbs for actions, searches, checks, and mutations (`search`, `search_mods`, `check_*`, `create_*`, `modify_*`, `delete_*`, `upload_*`, `match_*`, `login`, `authenticate`).
-   - Fluent builder setters (on `HttpCoreBuilder`, `ResiliencePolicy`, and `*Query` structs) omit the `with_` prefix; reserve `with_*` for non-builder in-place client configuration (e.g. `with_base_url`, `with_mirror`).
+   - Fluent builder setters (on `McApiBuilder`, `HttpClientBuilder`, `ResiliencePolicy`, and `*Query` structs) omit the `with_` prefix; reserve `with_*` for non-builder in-place client configuration (e.g. `with_base_url`).
    - Name fluent query parameter structs `*Query`, derive `Default`, expose `pub` fields, and provide complete setter coverage for every query field.
 
 7. **URL, Redirect & Input Safety**

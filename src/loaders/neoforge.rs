@@ -1,7 +1,7 @@
 use url::Url;
 
-use super::models::{MavenMetadata, NeoForgeVersion, build_maven_artifact_url};
-use super::{DEFAULT_NEOFORGE_MAVEN_URL, LoadersClient};
+use super::models::{MavenMetadata, NeoForgeVersion};
+use super::{DEFAULT_NEOFORGE_MAVEN_URL, LoadersClient, maven_artifact_url};
 use crate::error::Result;
 
 /// Builds the canonical NeoForge installer JAR URL on NeoForged Maven, automatically
@@ -9,7 +9,7 @@ use crate::error::Result;
 /// and `net.neoforged:neoforge` for modern versions.
 ///
 /// Apply [`crate::Mirror::rewrite_url`] / [`crate::Mirror::candidate_urls`] or pass directly
-/// to [`crate::HttpCore::stream`] for mirror routing and fallback.
+/// to [`crate::HttpClient::stream`] for mirror routing and fallback.
 pub fn neoforge_installer_url(neoforge_version: &str) -> Result<Url> {
     let artifact =
         if neoforge_version.starts_with("1.20.1-") || neoforge_version.starts_with("47.1.") {
@@ -17,7 +17,7 @@ pub fn neoforge_installer_url(neoforge_version: &str) -> Result<Url> {
         } else {
             "neoforge"
         };
-    build_maven_artifact_url(
+    maven_artifact_url(
         DEFAULT_NEOFORGE_MAVEN_URL,
         "net.neoforged",
         artifact,

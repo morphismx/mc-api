@@ -1,9 +1,9 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 //! Unified async Rust client for the Minecraft ecosystem.
 //!
-//! All HTTP platform clients can share a single `Arc`-backed [`HttpCore`] (and its connection
+//! All HTTP platform clients can share a single `Arc`-backed [`HttpClient`] (and its connection
 //! pool, [`Mirror`] routing, and [`ResiliencePolicy`]) either directly via `::from_http(http)`
-//! or through the lightweight [`McApi`] entry point.
+//! or through the lightweight [`McApi`] entry point (`McApi::builder()`).
 //!
 //! Enable only the modules you need via Cargo features (`mojang`, `modrinth`, `modrinth-write`,
 //! `curseforge`, `curseforge-cdn-fallback`, `yggdrasil`, `yggdrasil-authlib`,
@@ -61,34 +61,97 @@ pub mod java;
 pub use error::{Error, Result};
 #[cfg(feature = "http")]
 #[cfg_attr(docsrs, doc(cfg(feature = "http")))]
-pub use http::{HttpCore, HttpCoreBuilder, ResiliencePolicy};
+pub use http::{HttpClient, HttpClientBuilder, ResiliencePolicy};
 #[cfg(feature = "http")]
 #[cfg_attr(docsrs, doc(cfg(feature = "http")))]
 pub use mirror::{Mirror, RewriteRule};
 pub use uuid::McUuid;
 
-/// Lightweight shared entry point holding a single [`HttpCore`] (one `reqwest::Client`
+/// Builder for [`McApi`].
+#[cfg(feature = "http")]
+#[cfg_attr(docsrs, doc(cfg(feature = "http")))]
+#[derive(Clone, Debug, Default)]
+pub struct McApiBuilder {
+    http: HttpClientBuilder,
+}
+
+#[cfg(feature = "http")]
+impl McApiBuilder {
+    pub fn new() -> Self {
+        Self {
+            http: HttpClientBuilder::new(),
+        }
+    }
+
+    /// Sets the `User-Agent` header used when building an internal `reqwest::Client`.
+    pub fn user_agent(mut self, user_agent: impl Into<String>) -> Self {
+        self.http = self.http.user_agent(user_agent);
+        self
+    }
+
+    pub fn mirror(mut self, mirror: Mirror) -> Self {
+        self.http = self.http.mirror(mirror);
+        self
+    }
+
+    pub fn resilience(mut self, resilience: ResiliencePolicy) -> Self {
+        self.http = self.http.resilience(resilience);
+        self
+    }
+
+    /// Sets the request timeout when building an internal `reqwest::Client`.
+    pub fn timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.http = self.http.timeout(timeout);
+        self
+    }
+
+    /// Adds a default header when building an internal `reqwest::Client`.
+    pub fn default_header(
+        mut self,
+        name: reqwest::header::HeaderName,
+        value: reqwest::header::HeaderValue,
+    ) -> Self {
+        self.http = self.http.default_header(name, value);
+        self
+    }
+
+    /// Injects a pre-configured `reqwest::Client` (for connection pool sharing or custom TLS).
+    pub fn reqwest_client(mut self, client: reqwest::Client) -> Self {
+        self.http = self.http.reqwest_client(client);
+        self
+    }
+
+    pub fn build(self) -> Result<McApi> {
+        Ok(McApi::from_http(self.http.build()?))
+    }
+}
+
+/// Lightweight shared entry point holding a single [`HttpClient`] (one `reqwest::Client`
 /// connection pool, [`Mirror`], and [`ResiliencePolicy`]) and vending zero-cost platform clients.
 #[cfg(feature = "http")]
 #[cfg_attr(docsrs, doc(cfg(feature = "http")))]
 #[derive(Clone, Debug)]
 pub struct McApi {
-    http: HttpCore,
+    http: HttpClient,
 }
 
 #[cfg(feature = "http")]
 impl McApi {
     pub fn new() -> Result<Self> {
         Ok(Self {
-            http: HttpCore::new()?,
+            http: HttpClient::new()?,
         })
     }
 
-    pub const fn from_http(http: HttpCore) -> Self {
+    pub fn builder() -> McApiBuilder {
+        McApiBuilder::new()
+    }
+
+    pub const fn from_http(http: HttpClient) -> Self {
         Self { http }
     }
 
-    pub fn http(&self) -> &HttpCore {
+    pub fn http(&self) -> &HttpClient {
         &self.http
     }
 
@@ -104,7 +167,7 @@ impl McApi {
         modrinth::ModrinthClient::from_http(self.http.clone())
     }
 
-    /// Returns a [`curseforge::CurseForgeClient`] sharing this instance's [`HttpCore`].
+    /// Returns a [`curseforge::CurseForgeClient`] sharing this instance's [`HttpClient`].
     ///
     /// - When `api_key` is `Some(key)` (non-blank), attaches `x-api-key` only for direct
     ///   unrewritten requests (never forwarded to third-party mirrors).
@@ -156,8 +219,8 @@ impl McApi {
 }
 
 #[cfg(feature = "http")]
-impl From<HttpCore> for McApi {
-    fn from(http: HttpCore) -> Self {
+impl From<HttpClient> for McApi {
+    fn from(http: HttpClient) -> Self {
         Self { http }
     }
 }

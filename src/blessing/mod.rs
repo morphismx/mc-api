@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 
 use self::models::BlessingEnvelope;
 use crate::error::{Error, Result};
-use crate::http::{HttpCore, bearer_header};
+use crate::http::{HttpClient, bearer_header};
 use crate::util::{define_authed, trim_trailing_slash};
 
 pub(crate) const ACCEPT_JSON: HeaderValue = HeaderValue::from_static("application/json");
@@ -34,20 +34,20 @@ pub(crate) struct NameBody<'a> {
 #[derive(Clone, Debug)]
 pub struct BlessingClient {
     pub(crate) site_url: String,
-    pub(crate) http: HttpCore,
+    pub(crate) http: HttpClient,
 }
 
 impl BlessingClient {
     /// Creates a new [`BlessingClient`] pointing at `site_url` (e.g. `"https://littleskin.cn"`).
     pub fn new(site_url: impl Into<String>) -> Result<Self> {
-        Self::from_http(HttpCore::new()?, site_url)
+        Self::from_http(HttpClient::new()?, site_url)
     }
 
-    /// Creates a new [`BlessingClient`] sharing an existing [`HttpCore`].
+    /// Creates a new [`BlessingClient`] sharing an existing [`HttpClient`].
     ///
     /// Returns [`Error::Url`] or [`Error::InvalidInput`] if `site_url` is not a valid
     /// `http://` or `https://` URL.
-    pub fn from_http(http: HttpCore, site_url: impl Into<String>) -> Result<Self> {
+    pub fn from_http(http: HttpClient, site_url: impl Into<String>) -> Result<Self> {
         let mut parsed = crate::util::validate_http_url(&site_url.into())?;
         parsed.set_query(None);
         parsed.set_fragment(None);
@@ -66,7 +66,7 @@ impl BlessingClient {
         &self.site_url
     }
 
-    pub fn http(&self) -> &HttpCore {
+    pub fn http(&self) -> &HttpClient {
         &self.http
     }
 

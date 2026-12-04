@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use super::models::BlessingPlayer;
+use super::models::Player;
 use super::{Authed, NameBody};
 use crate::error::Result;
 
@@ -20,12 +20,12 @@ struct ClearTexturesBody<'a> {
 
 impl<'a> Authed<'a> {
     /// Lists all game profiles belonging to the user via `GET /api/players`.
-    pub async fn players(&self) -> Result<Vec<BlessingPlayer>> {
+    pub async fn players(&self) -> Result<Vec<Player>> {
         self.get_envelope("/players").await
     }
 
     /// Creates a new player character via `POST /api/players`.
-    pub async fn create_player(&self, name: &str) -> Result<BlessingPlayer> {
+    pub async fn create_player(&self, name: &str) -> Result<Player> {
         self.post_envelope("/players", &NameBody { name }).await
     }
 

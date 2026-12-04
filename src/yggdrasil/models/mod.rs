@@ -8,6 +8,6 @@ pub use auth::{
 };
 pub use meta::{MetaInfo, MetaLinks, MetadataDocument, ServerMetadata};
 pub use profile::{
-    GameProfile, ProfileLookupEntry, ProfileProperty, SkinModel, TextureEntry, TextureMetadata,
+    GameProfile, NameUuidEntry, ProfileProperty, SkinModel, TextureEntry, TextureMetadata,
     TextureType, TexturesPayload,
 };

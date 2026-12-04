@@ -3,12 +3,15 @@ mod common;
 use common::{MockResponse, MockServer};
 use mcapi::modrinth::ModrinthClient;
 #[cfg(feature = "modrinth-write")]
-use mcapi::modrinth::models::{CreateProjectRequest, CreateVersionRequest, UploadFile};
+use mcapi::modrinth::models::{
+    AddGalleryImageRequest, CreateProjectRequest, CreateVersionRequest, ModifyGalleryImageRequest,
+    UploadFile,
+};
 use mcapi::modrinth::models::{
     Facet, FacetBuilder, FacetOperator, HashAlgorithm, LatestVersionsRequest, ModeratorMessage,
-    Project, ProjectType, SearchIndex, SearchQuery, SideSupport, VersionListQuery, VersionType,
+    Project, ProjectType, SearchIndex, SearchQuery, SideSupport, VersionType, VersionsQuery,
 };
-use mcapi::{Error, HttpCore, Mirror, ResiliencePolicy, RewriteRule};
+use mcapi::{Error, HttpClient, Mirror, ResiliencePolicy, RewriteRule};
 use serde_json::json;
 
 fn sample_project_json(id: &str, slug: &str) -> serde_json::Value {
@@ -155,7 +158,7 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
         )
     });
 
-    let client = ModrinthClient::with_user_agent("mcapi-test/0.1")
+    let client = ModrinthClient::new_with_user_agent("mcapi-test/0.1")
         .unwrap()
         .with_base_url(mock.base_url());
 
@@ -237,7 +240,8 @@ async fn modrinth_authed_creator_multipart_and_mime_validation() {
         MockResponse::json(200, &ver)
     });
 
-    let client = ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(mock.base_url());
+    let client =
+        ModrinthClient::from_http(HttpClient::new().unwrap()).with_base_url(mock.base_url());
     let authed = client.authed("mrp_secret_token");
 
     let created = authed
@@ -348,7 +352,7 @@ async fn modrinth_authed_bypasses_mirror_rate_limit_and_encodes_version_number()
         )
     });
 
-    let http = HttpCore::builder()
+    let http = HttpClient::builder()
         .mirror(Mirror::Custom(vec![RewriteRule::new(
             official_srv.base_url(),
             mirror_srv.base_url(),
@@ -377,8 +381,8 @@ async fn modrinth_authed_bypasses_mirror_rate_limit_and_encodes_version_number()
         assert!(mirror_srv.recorded_requests().is_empty());
     }
 
-    let direct_client =
-        ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(official_srv.base_url());
+    let direct_client = ModrinthClient::from_http(HttpClient::new().unwrap())
+        .with_base_url(official_srv.base_url());
     let v = direct_client
         .project_version("sodium", "1.0.0+fabric")
         .await
@@ -392,7 +396,7 @@ async fn modrinth_authed_bypasses_mirror_rate_limit_and_encodes_version_number()
         MockResponse::text(429, "rate limited").with_header("X-Ratelimit-Reset", "12")
     });
     let rate_client =
-        ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(rate_srv.base_url());
+        ModrinthClient::from_http(HttpClient::new().unwrap()).with_base_url(rate_srv.base_url());
     let rate_err = rate_client
         .authed("mrp_secret_token")
         .current_user()
@@ -429,7 +433,8 @@ async fn batch_project_lookup() {
             ]),
         )
     });
-    let client = ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(mock.base_url());
+    let client =
+        ModrinthClient::from_http(HttpClient::new().unwrap()).with_base_url(mock.base_url());
     let projects = client.projects(&["AANobbMI", "P7dR8mSH"]).await.unwrap();
     assert_eq!(projects.len(), 2);
 }
@@ -449,7 +454,8 @@ async fn batch_hash_lookup_and_version_primary_file() {
         )
     });
 
-    let client = ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(mock.base_url());
+    let client =
+        ModrinthClient::from_http(HttpClient::new().unwrap()).with_base_url(mock.base_url());
 
     // Invalid hash rejected before hitting network
     assert!(matches!(
@@ -522,7 +528,7 @@ async fn modrinth_typed_moderator_message_payouts_and_non_idempotent_withdraw() 
         )
     });
 
-    let http = HttpCore::builder()
+    let http = HttpClient::builder()
         .resilience(ResiliencePolicy::new().retry_5xx(true).max_retries(2))
         .build()
         .unwrap();
@@ -535,7 +541,7 @@ async fn modrinth_typed_moderator_message_payouts_and_non_idempotent_withdraw() 
     assert_eq!(history.payouts[0].amount, 10.0);
     assert_eq!(history.payouts[0].status, "success");
 
-    let v_query = VersionListQuery::new()
+    let v_query = VersionsQuery::new()
         .loaders(["fabric"])
         .game_versions(["1.20.1"])
         .featured(true);
@@ -551,5 +557,25 @@ async fn modrinth_typed_moderator_message_payouts_and_non_idempotent_withdraw() 
         assert!(matches!(err, Error::ApiStatus { status: 502, .. }));
         // 1 GET (/payouts) + 1 POST (/payouts) — must NOT replay withdraw_payout on 502
         assert_eq!(mock.recorded_requests().len(), 2);
+
+        let add_req = AddGalleryImageRequest::new("png", true)
+            .title("Screenshot")
+            .ordering(1);
+        let add_val = serde_json::to_value(&add_req).unwrap();
+        assert_eq!(add_val["ext"], "png");
+        assert_eq!(add_val["featured"], true);
+        assert_eq!(add_val["title"], "Screenshot");
+        assert_eq!(add_val["ordering"], 1);
+        assert!(add_val.get("description").is_none());
+
+        let mod_req = ModifyGalleryImageRequest::new(
+            reqwest::Url::parse("https://cdn.modrinth.com/data/AANobbMI/images/1.png").unwrap(),
+        )
+        .featured(false)
+        .description("Updated");
+        let mod_val = serde_json::to_value(&mod_req).unwrap();
+        assert_eq!(mod_val["featured"], false);
+        assert_eq!(mod_val["description"], "Updated");
+        assert!(mod_val.get("title").is_none());
     }
 }

@@ -149,7 +149,7 @@ impl HashAlgorithm {
 
 /// Fluent query builder for `GET /v2/project/{id|slug}/version`.
 #[derive(Clone, Debug, Default, Serialize)]
-pub struct VersionListQuery {
+pub struct VersionsQuery {
     #[serde(serialize_with = "serialize_option_json")]
     pub loaders: Option<Vec<String>>,
     #[serde(serialize_with = "serialize_option_json")]
@@ -157,7 +157,7 @@ pub struct VersionListQuery {
     pub featured: Option<bool>,
 }
 
-impl VersionListQuery {
+impl VersionsQuery {
     pub fn new() -> Self {
         Self::default()
     }

@@ -9,13 +9,14 @@ mod quilt;
 
 pub use fabric::fabric_server_jar_url;
 pub use forge::{forge_installer_url, forge_installer_url_with_branch};
+pub use models::maven::maven_artifact_url;
 pub use neoforge::neoforge_installer_url;
 
 use serde::de::DeserializeOwned;
 
 use self::models::MavenMetadata;
 use crate::error::Result;
-use crate::http::HttpCore;
+use crate::http::HttpClient;
 use crate::util::{encode_path_segment, trim_trailing_slash};
 
 pub const DEFAULT_FABRIC_META_URL: &str = "https://meta.fabricmc.net";
@@ -29,16 +30,16 @@ pub const DEFAULT_LITELOADER_URL: &str = "https://dl.liteloader.com";
 /// and LiteLoader).
 #[derive(Clone, Debug)]
 pub struct LoadersClient {
-    pub(crate) http: HttpCore,
+    pub(crate) http: HttpClient,
     base_url: Option<String>,
 }
 
 impl LoadersClient {
     pub fn new() -> Result<Self> {
-        Ok(Self::from_http(HttpCore::new()?))
+        Ok(Self::from_http(HttpClient::new()?))
     }
 
-    pub const fn from_http(http: HttpCore) -> Self {
+    pub const fn from_http(http: HttpClient) -> Self {
         Self {
             http,
             base_url: None,
@@ -51,7 +52,7 @@ impl LoadersClient {
         self
     }
 
-    pub fn http(&self) -> &HttpCore {
+    pub fn http(&self) -> &HttpClient {
         &self.http
     }
 

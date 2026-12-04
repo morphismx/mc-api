@@ -77,6 +77,6 @@ impl LoaderLibrary {
         if parts.next().is_some() {
             return None;
         }
-        super::maven::build_maven_artifact_url(base, group, artifact, version, classifier, ext).ok()
+        super::maven::maven_artifact_url(base, group, artifact, version, classifier, ext).ok()
     }
 }
