@@ -46,7 +46,7 @@ pub struct File {
     pub is_early_access_content: Option<bool>,
     #[serde(default)]
     pub early_access_end_date: Option<DateTime<Utc>>,
-    pub file_fingerprint: u64,
+    pub file_fingerprint: u32,
     #[serde(default)]
     pub modules: Vec<FileModule>,
 }
@@ -149,7 +149,7 @@ define_u8_enum! {
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct FileModule {
     pub name: String,
-    pub fingerprint: u64,
+    pub fingerprint: u32,
 }
 
 /// Query parameters for `GET /v1/mods/{modId}/files`.

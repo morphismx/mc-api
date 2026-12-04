@@ -1,9 +1,9 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use mc_api::Error;
-use mc_api::slp::varint::{
+use mcapi::Error;
+use mcapi::slp::varint::{
     decode_varint, read_packet, read_varint, write_mc_string, write_packet, write_varint_to_vec,
 };
-use mc_api::slp::{ChatComponent, JavaStatusResponse, SlpClient};
+use mcapi::slp::{ChatComponent, JavaStatusResponse, SlpClient};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UdpSocket};

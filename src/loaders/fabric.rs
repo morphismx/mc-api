@@ -1,3 +1,5 @@
+use url::Url;
+
 use super::models::{
     FabricAllVersions, FabricGameVersion, FabricInstallerVersion, FabricIntermediaryVersion,
     FabricLoaderEntry, FabricLoaderVersion, FabricYarnVersion, LoaderLaunchProfile,
@@ -5,6 +7,24 @@ use super::models::{
 use super::{DEFAULT_FABRIC_META_URL, LoadersClient};
 use crate::error::Result;
 use crate::util::encode_path_segment;
+
+/// Builds the canonical Fabric server launcher JAR URL
+/// (`https://meta.fabricmc.net/v2/versions/loader/{game}/{loader}/{installer}/server/jar`).
+///
+/// Apply [`crate::Mirror::rewrite_url`] / [`crate::Mirror::candidate_urls`] or pass directly
+/// to [`crate::HttpCore::get_stream`] for mirror routing and fallback.
+pub fn fabric_server_jar_url(
+    game_version: &str,
+    loader_version: &str,
+    installer_version: &str,
+) -> Result<Url> {
+    let gv = encode_path_segment(game_version)?;
+    let lv = encode_path_segment(loader_version)?;
+    let iv = encode_path_segment(installer_version)?;
+    Ok(Url::parse(&format!(
+        "{DEFAULT_FABRIC_META_URL}/v2/versions/loader/{gv}/{lv}/{iv}/server/jar"
+    ))?)
+}
 
 impl LoadersClient {
     /// Fetches all Fabric Meta version lists via `GET /v2/versions`.

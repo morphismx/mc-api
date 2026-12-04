@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::{MockResponse, MockServer};
-use mc_api::{Error, HttpCore, McUuid, Mirror, ResiliencePolicy, RewriteRule, encode_path_segment};
+use mcapi::{Error, HttpCore, McUuid, Mirror, ResiliencePolicy, RewriteRule, encode_path_segment};
 use serde_json::json;
 
 #[test]
@@ -68,6 +68,55 @@ fn mirror_rewrites_respect_segment_boundaries() {
         ),
         "https://bmclapi2.bangbang93.com/forge/promos"
     );
+    // MCIM download CDN rules
+    assert_eq!(
+        Mirror::Mcim.rewrite_url("https://cdn.modrinth.com/data/AANobbMI/versions/1/sodium.jar"),
+        "https://mod.mcimirror.top/data/AANobbMI/versions/1/sodium.jar"
+    );
+    assert_eq!(
+        Mirror::China.rewrite_url("https://edge.forgecdn.net/files/4690/208/jei.jar"),
+        "https://mod.mcimirror.top/files/4690/208/jei.jar"
+    );
+    assert_eq!(
+        Mirror::China.rewrite_url("https://mediafilez.forgecdn.net/files/4690/208/jei.jar"),
+        "https://mod.mcimirror.top/files/4690/208/jei.jar"
+    );
+    assert_eq!(
+        Mirror::Mcim.rewrite_url("https://cdn.modrinth.com.evil.example/data/x"),
+        "https://cdn.modrinth.com.evil.example/data/x"
+    );
+}
+
+#[test]
+fn mirror_candidate_urls_orders_mirrors_and_deduplicates() {
+    let official = "https://cdn.modrinth.com/data/AANobbMI/versions/1/sodium.jar";
+    assert_eq!(Mirror::Official.candidate_urls(official), vec![official]);
+    assert_eq!(
+        Mirror::Mcim.candidate_urls(official),
+        vec![
+            "https://mod.mcimirror.top/data/AANobbMI/versions/1/sodium.jar".to_string(),
+            official.to_string(),
+        ]
+    );
+
+    let combined = Mirror::Combined(vec![
+        Mirror::Custom(vec![RewriteRule::new(
+            "https://cdn.modrinth.com",
+            "https://mirror-a.example",
+        )]),
+        Mirror::China,
+        Mirror::Mcim, // duplicate of China's MCIM target
+    ]);
+    let candidates = combined.candidate_urls(official);
+    assert_eq!(
+        candidates,
+        vec![
+            "https://mirror-a.example/data/AANobbMI/versions/1/sodium.jar".to_string(),
+            "https://mod.mcimirror.top/data/AANobbMI/versions/1/sodium.jar".to_string(),
+            official.to_string(),
+        ]
+    );
+    assert_eq!(candidates[0], combined.rewrite_url(official));
 }
 
 #[tokio::test]
@@ -249,4 +298,104 @@ async fn get_stream_routes_through_mirror_and_falls_back_to_official() {
         collected.extend_from_slice(&chunk);
     }
     assert_eq!(collected, payload);
+}
+
+#[tokio::test]
+async fn mirror_json_parse_failure_falls_back_to_official() {
+    let mirror_srv = MockServer::start().await;
+    let official_srv = MockServer::start().await;
+
+    mirror_srv.on_get("/data.json", |_| {
+        MockResponse::text(200, "<html><body>Mirror WAF challenge</body></html>")
+    });
+    official_srv.on_get("/data.json", |_| {
+        MockResponse::json(200, &json!({ "source": "official-get" }))
+    });
+    mirror_srv.on_post("/batch", |_| MockResponse::text(200, "{\"truncated\":"));
+    official_srv.on_post("/batch", |_| {
+        MockResponse::json(200, &json!({ "source": "official-post" }))
+    });
+    mirror_srv.on_get("/optional.json", |_| {
+        MockResponse::text(200, "<html>not json</html>")
+    });
+    official_srv.on_get("/optional.json", |_| {
+        MockResponse::json(200, &json!({ "source": "official-opt" }))
+    });
+
+    let core = HttpCore::builder()
+        .mirror(Mirror::Custom(vec![RewriteRule::new(
+            official_srv.base_url(),
+            mirror_srv.base_url(),
+        )]))
+        .resilience(ResiliencePolicy {
+            fallback_to_official: true,
+            ..Default::default()
+        })
+        .build()
+        .unwrap();
+
+    let v_get: serde_json::Value = core
+        .get_json(&format!("{}/data.json", official_srv.base_url()))
+        .await
+        .unwrap();
+    assert_eq!(v_get["source"], "official-get");
+
+    let v_post: serde_json::Value = core
+        .post_json(
+            &format!("{}/batch", official_srv.base_url()),
+            &json!({ "ids": [1] }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(v_post["source"], "official-post");
+
+    let v_opt: Option<serde_json::Value> = core
+        .send_optional_json(
+            &format!("{}/optional.json", official_srv.base_url()),
+            |c, u| c.get(u),
+        )
+        .await
+        .unwrap();
+    assert_eq!(v_opt.unwrap()["source"], "official-opt");
+
+    // Disabled fallback surfaces the decode error directly
+    let no_fallback = HttpCore::builder()
+        .mirror(Mirror::Custom(vec![RewriteRule::new(
+            official_srv.base_url(),
+            mirror_srv.base_url(),
+        )]))
+        .build()
+        .unwrap();
+    assert!(
+        no_fallback
+            .get_json::<serde_json::Value>(&format!("{}/data.json", official_srv.base_url()))
+            .await
+            .is_err()
+    );
+}
+
+#[test]
+fn error_status_code_and_helpers() {
+    let not_found = Error::ApiStatus {
+        status: 404,
+        url: "https://api.modrinth.com/v2/project/missing".to_string(),
+        message: "Not Found".to_string(),
+        body: String::new(),
+    };
+    assert_eq!(not_found.status_code(), Some(404));
+    assert!(not_found.is_not_found());
+    assert!(!not_found.is_rate_limited());
+
+    let rate = Error::RateLimitExceeded {
+        retry_after_secs: 30,
+        limit: Some(300),
+        remaining: Some(0),
+    };
+    assert_eq!(rate.status_code(), Some(429));
+    assert!(rate.is_rate_limited());
+    assert!(!rate.is_not_found());
+
+    let invalid = Error::InvalidInput("bad".to_string());
+    assert_eq!(invalid.status_code(), None);
+    assert!(!invalid.is_not_found());
 }

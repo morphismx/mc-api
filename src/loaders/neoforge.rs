@@ -7,6 +7,29 @@ use super::{DEFAULT_BMCLAPI_URL, DEFAULT_NEOFORGE_MAVEN_URL, LoadersClient};
 use crate::error::Result;
 use crate::util::encode_path_segment;
 
+/// Builds the canonical NeoForge installer JAR URL on NeoForged Maven, automatically
+/// selecting `net.neoforged:forge` for legacy 1.20.1 versions (`1.20.1-*` / `47.1.*`)
+/// and `net.neoforged:neoforge` for modern versions.
+///
+/// Apply [`crate::Mirror::rewrite_url`] / [`crate::Mirror::candidate_urls`] or pass directly
+/// to [`crate::HttpCore::get_stream`] for mirror routing and fallback.
+pub fn neoforge_installer_url(neoforge_version: &str) -> Result<Url> {
+    let artifact =
+        if neoforge_version.starts_with("1.20.1-") || neoforge_version.starts_with("47.1.") {
+            "forge"
+        } else {
+            "neoforge"
+        };
+    build_maven_artifact_url(
+        DEFAULT_NEOFORGE_MAVEN_URL,
+        "net.neoforged",
+        artifact,
+        neoforge_version,
+        Some("installer"),
+        "jar",
+    )
+}
+
 impl LoadersClient {
     /// Fetches and parses NeoForge's modern `maven-metadata.xml`
     /// (`net/neoforged/neoforge/maven-metadata.xml`).
@@ -42,26 +65,6 @@ impl LoadersClient {
             .map(NeoForgeVersion::new)
             .filter(|v| v.matches_mc_version(mc_version))
             .collect())
-    }
-
-    /// Builds the NeoForge installer JAR URL for `neoforge_version` (e.g., `"21.1.72"`),
-    /// routed through the active mirror.
-    pub fn neoforge_installer_url(&self, neoforge_version: &str) -> Result<Url> {
-        let artifact =
-            if neoforge_version.starts_with("1.20.1-") || neoforge_version.starts_with("47.1.") {
-                "forge"
-            } else {
-                "neoforge"
-            };
-        let official = build_maven_artifact_url(
-            self.host(DEFAULT_NEOFORGE_MAVEN_URL),
-            "net.neoforged",
-            artifact,
-            neoforge_version,
-            Some("installer"),
-            "jar",
-        )?;
-        Ok(Url::parse(&self.http.resolve_url(official.as_str()))?)
     }
 
     /// Lists NeoForge builds for `mc_version` from BMCLAPI `/neoforge/list/{mcversion}`.

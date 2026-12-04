@@ -2,15 +2,15 @@ mod common;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use common::{MockResponse, MockServer};
-use mc_api::yggdrasil::YggdrasilClient;
+use mcapi::yggdrasil::YggdrasilClient;
 #[cfg(feature = "yggdrasil-authlib")]
-use mc_api::yggdrasil::authlib_injector::AuthlibInjectorClient;
-use mc_api::yggdrasil::models::{
+use mcapi::yggdrasil::authlib_injector::AuthlibInjectorClient;
+use mcapi::yggdrasil::models::{
     AuthenticateRequest, RefreshRequest, SignoutRequest, SkinModel, TextureType, TokenPairRequest,
 };
-use mc_api::{Error, McUuid};
+use mcapi::{Error, McUuid};
 #[cfg(feature = "yggdrasil-authlib")]
-use mc_api::{HttpCore, Mirror, RewriteRule};
+use mcapi::{HttpCore, Mirror, RewriteRule};
 use serde_json::json;
 
 #[tokio::test]
@@ -345,7 +345,7 @@ async fn authlib_injector_client_and_bmclapi_mirror() {
 #[cfg(feature = "yggdrasil-verify")]
 #[test]
 fn rsa_sha1_signature_verification_accepts_valid_and_rejects_tampering() {
-    use mc_api::yggdrasil::models::{GameProfile, ProfileProperty};
+    use mcapi::yggdrasil::models::{GameProfile, ProfileProperty};
     use rsa::pkcs8::{EncodePublicKey, LineEnding};
     use rsa::{Generate, PrivateKey, PublicKey};
     use sha1::Sha1;

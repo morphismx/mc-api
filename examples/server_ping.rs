@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use mc_api::slp::SlpClient;
+use mcapi::slp::SlpClient;
 
 #[tokio::main]
 async fn main() {

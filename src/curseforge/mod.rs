@@ -8,7 +8,10 @@ mod minecraft;
 pub mod models;
 mod mods;
 
-pub use fingerprint::{cf_fingerprint, cf_fingerprint_reader};
+pub use fingerprint::{
+    Murmur2Hasher, cf_fingerprint, cf_fingerprint_file, cf_fingerprint_read_seek,
+    cf_fingerprint_reader, cf_fingerprint_with_len,
+};
 
 use reqwest::header::HeaderValue;
 use serde::Serialize;
@@ -26,9 +29,10 @@ const API_KEY_HEADER: &str = "x-api-key";
 /// Async client for the CurseForge Core REST API (<https://docs.curseforge.com/rest-api/>).
 ///
 /// May be constructed with an official `x-api-key`, or without one via
-/// [`CurseForgeClient::with_mirror`] / [`CurseForgeClient::keyless`] when routing requests
-/// through keyless mirrors such as `Mirror::Mcim`. When an API key is configured, it is
-/// attached **only** to requests targeting `base_url` and never forwarded to third-party mirrors.
+/// [`CurseForgeClient::with_mirror`] / [`CurseForgeClient::from_http`] (`api_key = None`)
+/// when routing requests through keyless mirrors such as `Mirror::Mcim`. When an API key is
+/// configured, it is attached **only** to requests targeting `base_url` and never forwarded
+/// to third-party mirrors.
 #[derive(Clone)]
 pub struct CurseForgeClient {
     base_url: String,
@@ -45,32 +49,42 @@ impl_redacted_debug!(CurseForgeClient {
 impl CurseForgeClient {
     /// Creates a new [`CurseForgeClient`] authenticated with `api_key`.
     pub fn new(api_key: impl Into<String>) -> Result<Self> {
-        Self::from_http(HttpCore::new()?, api_key)
-    }
-
-    /// Creates a new [`CurseForgeClient`] sharing an existing [`HttpCore`] and bound to `api_key`.
-    pub fn from_http(http: HttpCore, api_key: impl Into<String>) -> Result<Self> {
         let key = api_key.into();
-        let mut val = HeaderValue::from_str(&key)?;
-        val.set_sensitive(true);
-        Ok(Self {
-            base_url: DEFAULT_BASE_URL.to_string(),
-            api_key: Some(val),
-            http,
-        })
+        Self::from_http(HttpCore::new()?, Some(&key))
     }
 
     /// Creates a keyless [`CurseForgeClient`] configured with `mirror` (e.g. `Mirror::Mcim`).
     pub fn with_mirror(mirror: Mirror) -> Result<Self> {
-        Ok(Self::keyless(HttpCore::builder().mirror(mirror).build()?))
+        Self::from_http(HttpCore::builder().mirror(mirror).build()?, None)
     }
 
-    /// Creates a keyless [`CurseForgeClient`] sharing an existing [`HttpCore`].
-    pub fn keyless(http: HttpCore) -> Self {
-        Self {
-            base_url: DEFAULT_BASE_URL.to_string(),
-            api_key: None,
-            http,
+    /// Creates a [`CurseForgeClient`] sharing `http` with an optional official `api_key`.
+    ///
+    /// - When `api_key` is `Some(key)` (non-blank), attaches `x-api-key` only for official
+    ///   requests (never forwarded to third-party mirrors).
+    /// - When `api_key` is `None` (or blank) and `http.mirror()` rewrites [`DEFAULT_BASE_URL`],
+    ///   constructs a keyless mirror client.
+    /// - Otherwise returns [`Error::InvalidInput`].
+    pub fn from_http(http: HttpCore, api_key: Option<&str>) -> Result<Self> {
+        match api_key.filter(|k| !k.trim().is_empty()) {
+            Some(key) => {
+                let mut val = HeaderValue::from_str(key)?;
+                val.set_sensitive(true);
+                Ok(Self {
+                    base_url: DEFAULT_BASE_URL.to_string(),
+                    api_key: Some(val),
+                    http,
+                })
+            }
+            None if http.mirror().is_rewritten(DEFAULT_BASE_URL) => Ok(Self {
+                base_url: DEFAULT_BASE_URL.to_string(),
+                api_key: None,
+                http,
+            }),
+            None => Err(Error::InvalidInput(
+                "CurseForge official API requires an x-api-key (or a mirror rewriting api.curseforge.com)"
+                    .to_string(),
+            )),
         }
     }
 
@@ -109,9 +123,8 @@ impl CurseForgeClient {
     {
         let url = format!("{}{}", self.base_url, path);
         self.ensure_target_auth(&url)?;
-        let resp = self
-            .http
-            .send_with(&url, |client, target| {
+        self.http
+            .send_json_with(&url, |client, target| {
                 let req = build(client, target);
                 // Never leak the developer's private x-api-key to third-party mirrors.
                 if let Some(ref key) = self.api_key
@@ -122,8 +135,7 @@ impl CurseForgeClient {
                     req
                 }
             })
-            .await?;
-        Ok(resp.json().await?)
+            .await
     }
 
     pub(crate) async fn get_data<T: DeserializeOwned>(&self, path: &str) -> Result<T> {

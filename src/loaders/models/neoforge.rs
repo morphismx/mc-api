@@ -1,4 +1,7 @@
 use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::error::Result;
 
 /// Parsed NeoForge artifact version with Minecraft version matching helper.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -66,6 +69,46 @@ impl NeoForgeVersion {
         }
         let prefix = format!("{year}.{drop}.{hotfix}.");
         self.raw.starts_with(&prefix)
+    }
+
+    /// Returns the portion of `raw` after any legacy `"1.20.1-"` prefix.
+    fn normalized_version(&self) -> &str {
+        self.raw.strip_prefix("1.20.1-").unwrap_or(&self.raw)
+    }
+
+    /// Returns `true` if this NeoForge version carries a `-beta` pre-release qualifier
+    /// (e.g. `"21.1.0-beta"` or `"26.1.0.0-beta.1"`).
+    pub fn is_beta(&self) -> bool {
+        self.normalized_version()
+            .split_once('-')
+            .is_some_and(|(_, tag)| {
+                let lower = tag.to_ascii_lowercase();
+                lower == "beta" || lower.starts_with("beta.") || lower.starts_with("beta-")
+            })
+    }
+
+    /// Returns `true` if this NeoForge version has no pre-release qualifier
+    /// (such as `-beta`, `-alpha`, or `-rc`). Legacy `"1.20.1-47.1.*"` versions without
+    /// a trailing qualifier are treated as stable.
+    pub fn is_stable(&self) -> bool {
+        !self.normalized_version().contains('-')
+    }
+
+    /// Picks the latest stable version from an ascending version list (such as the one
+    /// returned by [`crate::loaders::LoadersClient::neoforge_versions_for_mc`]).
+    pub fn latest_stable(versions: &[Self]) -> Option<&Self> {
+        versions.iter().rev().find(|v| v.is_stable())
+    }
+
+    /// Picks the latest stable version from an ascending version list, falling back to
+    /// the latest pre-release/beta version if no stable release exists yet.
+    pub fn latest_or_prerelease(versions: &[Self]) -> Option<&Self> {
+        Self::latest_stable(versions).or_else(|| versions.last())
+    }
+
+    /// Builds the canonical NeoForge installer JAR URL on NeoForged Maven.
+    pub fn installer_url(&self) -> Result<Url> {
+        crate::loaders::neoforge_installer_url(&self.raw)
     }
 }
 

@@ -1,4 +1,4 @@
-# mc-api
+# mcapi
 
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Rust](https://img.shields.io/badge/rust-1.85%2B%20(edition%202024)-orange.svg)](#installation)
@@ -9,7 +9,7 @@ A unified, clean-room async Rust client for the Minecraft ecosystem — covering
 
 - **Single Crate, Pay Only for What You Use**: Pick exact modules via Cargo features. Enabling only `slp` compiles with **zero HTTP (`reqwest`) dependencies**.
 - **One Shared `HttpCore` (`Arc`-backed)**: Configure connection pooling, `User-Agent`, timeout, mirror routing, and retry policies once via `McApi` (or `HttpCore`) and clone zero-cost across every platform client.
-- **Unified `mc_api::Error`**: One error enum and `mc_api::Result<T>` across all modules — no double-wrapping or per-client error conversion boilerplate.
+- **Unified `mcapi::Error`**: One error enum and `mcapi::Result<T>` across all modules — no double-wrapping or per-client error conversion boilerplate.
 - **Built-in Mirror Routing & Credential Isolation**: First-class `Mirror::Bmclapi`, `Mirror::Mcim`, `Mirror::China`, and `Mirror::Custom` prefix rewriting with optional fallback to official origins. Authenticated and mutating calls (`client.authed(token)`) always bypass mirrors so tokens and API keys are never leaked to third-party hosts.
 - **Resilient & Forward-Compatible**: Automatic `Retry-After` / `X-Ratelimit-*` parsing, opt-in 429/5xx backoff retries, forward-compatible `Unknown` enum variants, and `[REDACTED]` `Debug` formatting for all tokens and credentials.
 
@@ -21,21 +21,21 @@ Default (`full` + `tls-aws-lc`):
 
 ```toml
 [dependencies]
-mc-api = "0.1"
+mcapi = "0.2"
 ```
 
 Selective modules (e.g. a launcher needing Mojang, Modrinth, Loaders, and Java Runtimes):
 
 ```toml
 [dependencies]
-mc-api = { version = "0.1", default-features = false, features = ["mojang", "modrinth", "loaders", "java", "tls-aws-lc"] }
+mcapi = { version = "0.2", default-features = false, features = ["mojang", "modrinth", "loaders", "java", "tls-aws-lc"] }
 ```
 
 Zero-HTTP Server List Ping only (with optional DNS SRV):
 
 ```toml
 [dependencies]
-mc-api = { version = "0.1", default-features = false, features = ["slp", "slp-srv"] }
+mcapi = { version = "0.2", default-features = false, features = ["slp", "slp-srv"] }
 ```
 
 ---
@@ -49,11 +49,11 @@ Share one `reqwest::Client` connection pool, mirror configuration, and retry pol
 ```rust,no_run
 use std::time::Duration;
 
-use mc_api::modrinth::models::{Facet, FacetBuilder, ProjectType, SearchQuery};
-use mc_api::{McApi, Mirror, ResiliencePolicy};
+use mcapi::modrinth::models::{Facet, FacetBuilder, ProjectType, SearchQuery};
+use mcapi::{McApi, Mirror, ResiliencePolicy};
 
 #[tokio::main]
-async fn main() -> mc_api::Result<()> {
+async fn main() -> mcapi::Result<()> {
     let api = McApi::builder()
         .user_agent("my-launcher/1.0 (contact@example.com)")
         .mirror(Mirror::China)
@@ -91,9 +91,9 @@ async fn main() -> mc_api::Result<()> {
 Public endpoints live directly on `<Platform>Client`; protected endpoints live on `client.authed(token)` (`Authed<'_>`), which always sends requests directly to the official host (never through third-party mirrors):
 
 ```rust,no_run
-use mc_api::mojang::MojangClient;
+use mcapi::mojang::MojangClient;
 
-# async fn example(ms_access_token: &str) -> mc_api::Result<()> {
+# async fn example(ms_access_token: &str) -> mcapi::Result<()> {
 let mojang = MojangClient::new()?;
 let session = mojang.login_full_from_ms_token(ms_access_token, true).await?;
 
@@ -109,10 +109,10 @@ println!("Can change name: {}", name_info.name_change_allowed);
 
 ```rust,no_run
 use std::time::Duration;
-use mc_api::slp::SlpClient;
+use mcapi::slp::SlpClient;
 
 #[tokio::main]
-async fn main() -> mc_api::Result<()> {
+async fn main() -> mcapi::Result<()> {
     let slp = SlpClient::builder().timeout(Duration::from_secs(5)).build();
 
     let java = slp.ping_java("mc.hypixel.net", None).await?;

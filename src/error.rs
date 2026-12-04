@@ -18,7 +18,7 @@ pub struct RateLimitInfo {
     pub remaining: Option<u32>,
 }
 
-/// Unified error type returned across all `mc-api` modules.
+/// Unified error type returned across all `mcapi` modules.
 #[derive(Debug, Error)]
 pub enum Error {
     #[cfg(feature = "http")]
@@ -179,7 +179,33 @@ pub enum Error {
     InvalidResponse(String),
 }
 
-/// Unified result alias for `mc-api`.
+impl Error {
+    /// Returns the HTTP status code associated with this error, if any.
+    ///
+    /// Returns `Some(status)` for [`Error::ApiStatus`] and `Some(429)` for
+    /// [`Error::RateLimitExceeded`].
+    pub fn status_code(&self) -> Option<u16> {
+        match self {
+            #[cfg(feature = "http")]
+            Error::ApiStatus { status, .. } => Some(*status),
+            #[cfg(feature = "http")]
+            Error::RateLimitExceeded { .. } => Some(429),
+            _ => None,
+        }
+    }
+
+    /// Returns `true` if this error represents an HTTP `404 Not Found` response.
+    pub fn is_not_found(&self) -> bool {
+        self.status_code() == Some(404)
+    }
+
+    /// Returns `true` if this error represents an HTTP `429 Too Many Requests` response.
+    pub fn is_rate_limited(&self) -> bool {
+        self.status_code() == Some(429)
+    }
+}
+
+/// Unified result alias for `mcapi`.
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Parses `Retry-After` (RFC 9110 §10.2.3, <https://datatracker.ietf.org/doc/html/rfc9110#section-10.2.3>)

@@ -1,12 +1,12 @@
 mod common;
 
 use common::{MockResponse, MockServer};
-use mc_api::java::models::{
+use mcapi::java::models::{
     AdoptiumAssetFilter, AdoptiumImageType, AdoptiumJvmImpl, AzulPackageQuery, MojangPlatform,
     MojangRuntimeFile,
 };
-use mc_api::java::{DEFAULT_MOJANG_ALL_JSON_URL, JavaClient};
-use mc_api::{HttpCore, Mirror, RewriteRule};
+use mcapi::java::{DEFAULT_MOJANG_ALL_JSON_URL, JavaClient};
+use mcapi::{HttpCore, Mirror, RewriteRule};
 use serde_json::json;
 
 #[tokio::test]

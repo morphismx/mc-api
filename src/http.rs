@@ -20,8 +20,8 @@ pub struct ResiliencePolicy {
     pub max_retries: u32,
     /// Whether HTTP 5xx responses should automatically retry with exponential backoff.
     pub retry_5xx: bool,
-    /// Whether a rewritten mirror request that fails with transport error, 404, or 5xx
-    /// should fall back once to the original official URL.
+    /// Whether a rewritten mirror request that fails with transport error, 404, 5xx,
+    /// or body decode/parse error should fall back once to the original official URL.
     pub fallback_to_official: bool,
     /// Maximum backoff wait for automatic rate-limit retries.
     pub max_retry_wait: Duration,
@@ -51,7 +51,7 @@ pub struct HttpConfig {
 impl Default for HttpConfig {
     fn default() -> Self {
         Self {
-            user_agent: concat!("mc-api/", env!("CARGO_PKG_VERSION")).to_string(),
+            user_agent: concat!("mcapi/", env!("CARGO_PKG_VERSION")).to_string(),
             mirror: Mirror::Official,
             resilience: ResiliencePolicy::default(),
             timeout: Duration::from_secs(30),
@@ -197,28 +197,12 @@ impl HttpCore {
     }
 
     /// Sends a replayable request built by `build_req` and returns the raw successful [`Response`].
-    pub async fn send_with<F>(&self, official_url: &str, mut build_req: F) -> Result<Response>
+    pub async fn send_with<F>(&self, official_url: &str, build_req: F) -> Result<Response>
     where
         F: FnMut(&Client, &str) -> RequestBuilder,
     {
-        let primary_url = self.inner.mirror.rewrite_url(official_url);
-        let rewritten = primary_url != official_url;
-
-        match self
-            .execute_with_retries(&primary_url, &mut build_req)
+        self.send_and_map(official_url, build_req, |resp| std::future::ready(Ok(resp)))
             .await
-        {
-            Ok(resp) => Ok(resp),
-            Err(err)
-                if rewritten
-                    && self.inner.resilience.fallback_to_official
-                    && should_fallback(&err) =>
-            {
-                self.execute_with_retries(official_url, &mut build_req)
-                    .await
-            }
-            Err(err) => Err(err),
-        }
     }
 
     /// Sends a one-shot request (such as multipart uploads) that cannot be cloned/replayed.
@@ -263,12 +247,23 @@ impl HttpCore {
         Ok(resp.json::<T>().await?)
     }
 
+    /// Sends a replayable request built by `build_req` and deserializes the JSON body,
+    /// falling back to `official_url` if mirror transport, status, or JSON parsing fails.
+    pub async fn send_json_with<F, T>(&self, official_url: &str, build_req: F) -> Result<T>
+    where
+        F: FnMut(&Client, &str) -> RequestBuilder,
+        T: DeserializeOwned,
+    {
+        self.send_and_map(official_url, build_req, |resp| async move {
+            Ok(resp.json::<T>().await?)
+        })
+        .await
+    }
+
     /// Sends a `GET` request and deserializes the JSON body.
     pub async fn get_json<T: DeserializeOwned>(&self, official_url: &str) -> Result<T> {
-        let resp = self
-            .send_with(official_url, |client, url| client.get(url))
-            .await?;
-        Ok(resp.json::<T>().await?)
+        self.send_json_with(official_url, |client, url| client.get(url))
+            .await
     }
 
     /// Sends a `GET` request with query parameters and deserializes the JSON body.
@@ -277,10 +272,8 @@ impl HttpCore {
         official_url: &str,
         query: &Q,
     ) -> Result<T> {
-        let resp = self
-            .send_with(official_url, |client, url| client.get(url).query(query))
-            .await?;
-        Ok(resp.json::<T>().await?)
+        self.send_json_with(official_url, |client, url| client.get(url).query(query))
+            .await
     }
 
     /// Sends a `POST` JSON request and deserializes the JSON body.
@@ -289,18 +282,38 @@ impl HttpCore {
         official_url: &str,
         body: &B,
     ) -> Result<T> {
-        let resp = self
-            .send_with(official_url, |client, url| client.post(url).json(body))
-            .await?;
-        Ok(resp.json::<T>().await?)
+        self.send_json_with(official_url, |client, url| client.post(url).json(body))
+            .await
     }
 
     /// Sends a `GET` request and returns plain text.
     pub async fn get_text(&self, official_url: &str) -> Result<String> {
-        let resp = self
-            .send_with(official_url, |client, url| client.get(url))
-            .await?;
-        Ok(resp.text().await?)
+        self.send_and_map(
+            official_url,
+            |client, url| client.get(url),
+            |resp| async move { Ok(resp.text().await?) },
+        )
+        .await
+    }
+
+    /// Sends a `GET` request, reads the body as text, and parses it with `parse`.
+    ///
+    /// If reading or parsing the mirror response fails with a fallback-eligible error
+    /// (such as malformed JSON/XML from a mirror HTML page), retries against `official_url`
+    /// when `fallback_to_official` is enabled.
+    pub async fn get_text_parsed<P, T>(&self, official_url: &str, parse: P) -> Result<T>
+    where
+        P: Fn(&str) -> Result<T>,
+    {
+        self.send_and_map(
+            official_url,
+            |client, url| client.get(url),
+            |resp| {
+                let parse = &parse;
+                async move { parse(&resp.text().await?) }
+            },
+        )
+        .await
     }
 
     /// Issues a mirror-aware `GET` request and returns the raw [`reqwest::Response`] stream.
@@ -319,20 +332,62 @@ impl HttpCore {
         F: FnMut(&Client, &str) -> RequestBuilder,
         T: DeserializeOwned,
     {
-        let resp = match self.send_with(official_url, build_req).await {
-            Ok(resp) => resp,
-            Err(Error::ApiStatus { status: 404, .. }) => return Ok(None),
-            Err(err) => return Err(err),
+        let res = self
+            .send_and_map(official_url, build_req, |resp| async move {
+                if resp.status() == StatusCode::NO_CONTENT {
+                    return Ok(None);
+                }
+                let text = resp.text().await?;
+                if text.trim().is_empty() {
+                    return Ok(None);
+                }
+                Ok(Some(serde_json::from_str(&text)?))
+            })
+            .await;
+
+        match res {
+            Ok(val) => Ok(val),
+            Err(Error::ApiStatus { status: 404, .. }) => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn send_and_map<F, M, Fut, T>(
+        &self,
+        official_url: &str,
+        mut build_req: F,
+        mut map_resp: M,
+    ) -> Result<T>
+    where
+        F: FnMut(&Client, &str) -> RequestBuilder,
+        M: FnMut(Response) -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        let primary_url = self.inner.mirror.rewrite_url(official_url);
+        let rewritten = primary_url != official_url;
+
+        let primary_res = match self
+            .execute_with_retries(&primary_url, &mut build_req)
+            .await
+        {
+            Ok(resp) => map_resp(resp).await,
+            Err(err) => Err(err),
         };
 
-        if resp.status() == StatusCode::NO_CONTENT {
-            return Ok(None);
+        match primary_res {
+            Ok(val) => Ok(val),
+            Err(err)
+                if rewritten
+                    && self.inner.resilience.fallback_to_official
+                    && should_fallback(&err) =>
+            {
+                let resp = self
+                    .execute_with_retries(official_url, &mut build_req)
+                    .await?;
+                map_resp(resp).await
+            }
+            Err(err) => Err(err),
         }
-        let text = resp.text().await?;
-        if text.trim().is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(serde_json::from_str(&text)?))
     }
 
     async fn execute_with_retries<F>(&self, target_url: &str, build_req: &mut F) -> Result<Response>
@@ -424,7 +479,9 @@ fn safe_redirect_policy() -> reqwest::redirect::Policy {
 
 fn should_fallback(err: &Error) -> bool {
     match err {
-        Error::Http(_) => true,
+        Error::Http(_) | Error::Json(_) => true,
+        #[cfg(feature = "loaders")]
+        Error::Xml(_) => true,
         Error::ApiStatus { status, .. } => *status == 404 || *status >= 500,
         _ => false,
     }

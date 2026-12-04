@@ -71,6 +71,27 @@ impl ModrinthClient {
             .await
     }
 
+    /// Batch looks up versions from arbitrarily many file hashes by splitting `hashes`
+    /// into chunks of `chunk_size` via `POST /v2/version_files`.
+    pub async fn get_versions_from_hashes_chunked(
+        &self,
+        hashes: &[&str],
+        algorithm: HashAlgorithm,
+        chunk_size: usize,
+    ) -> Result<HashMap<String, Version>> {
+        if hashes.is_empty() {
+            return Ok(HashMap::new());
+        }
+        for hash in hashes {
+            check_hash(hash, algorithm)?;
+        }
+        let mut all = HashMap::with_capacity(hashes.len());
+        for chunk in hashes.chunks(chunk_size.max(1)) {
+            all.extend(self.get_versions_from_hashes(chunk, algorithm).await?);
+        }
+        Ok(all)
+    }
+
     /// Finds the latest compatible version for a file hash via
     /// `POST /v2/version_file/{hash}/update`.
     pub async fn get_latest_version_from_hash(
@@ -81,16 +102,14 @@ impl ModrinthClient {
     ) -> Result<Version> {
         check_hash(hash, algorithm)?;
         let url = self.v2(&format!("/version_file/{hash}/update"));
-        let resp = self
-            .http()
-            .send_with(&url, |client, target| {
+        self.http()
+            .send_json_with(&url, |client, target| {
                 client
                     .post(target)
                     .query(&[("algorithm", algorithm.as_str())])
                     .json(body)
             })
-            .await?;
-        Ok(resp.json().await?)
+            .await
     }
 
     /// Batch finds latest compatible versions for multiple hashes via

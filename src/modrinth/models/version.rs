@@ -112,6 +112,17 @@ pub struct Version {
     pub loaders: Vec<String>,
 }
 
+impl Version {
+    /// Returns the primary downloadable file, falling back to the first file if none is
+    /// explicitly marked `primary`.
+    pub fn primary_file(&self) -> Option<&VersionFile> {
+        self.files
+            .iter()
+            .find(|f| f.primary)
+            .or_else(|| self.files.first())
+    }
+}
+
 /// Hash algorithm accepted by Modrinth `/v2/version_file` endpoints.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]

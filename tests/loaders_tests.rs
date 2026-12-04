@@ -1,9 +1,13 @@
 mod common;
 
 use common::{MockResponse, MockServer};
-use mc_api::loaders::LoadersClient;
-use mc_api::loaders::models::{ForgeArtifactVersion, LoaderMainClass, NeoForgeVersion};
-use mc_api::{HttpCore, Mirror};
+use mcapi::loaders::models::{
+    ForgeArtifactVersion, ForgePromotions, LoaderMainClass, NeoForgeVersion,
+};
+use mcapi::loaders::{
+    LoadersClient, fabric_server_jar_url, forge_installer_url, neoforge_installer_url,
+};
+use mcapi::{HttpCore, Mirror, ResiliencePolicy, RewriteRule};
 use serde_json::json;
 
 #[test]
@@ -214,29 +218,133 @@ async fn loaders_fabric_quilt_forge_neoforge_and_optifine_endpoints() {
     let ll = client.liteloader_manifest().await.unwrap();
     assert!(ll.versions.contains_key("1.12.2"));
 
-    // Mirror URL rewriting on installer URL builder (including 1.7.10 branch suffix)
-    let bmcl_client =
-        LoadersClient::from_http(HttpCore::builder().mirror(Mirror::Bmclapi).build().unwrap());
+    // Pure canonical URL builders + explicit Mirror::rewrite_url composition
+    let forge_url = forge_installer_url("1.20.1", "47.3.0").unwrap();
     assert_eq!(
-        bmcl_client
-            .forge_installer_url("1.20.1", "47.3.0")
-            .unwrap()
-            .as_str(),
+        forge_url.as_str(),
+        "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.3.0/forge-1.20.1-47.3.0-installer.jar"
+    );
+    assert_eq!(
+        Mirror::Bmclapi.rewrite_url(forge_url.as_str()),
         "https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/1.20.1-47.3.0/forge-1.20.1-47.3.0-installer.jar"
     );
+
     let legacy_forge = ForgeArtifactVersion::parse("1.7.10-10.13.4.1614-1.7.10").unwrap();
+    let legacy_url = legacy_forge.installer_url().unwrap();
     assert_eq!(
-        bmcl_client
-            .forge_artifact_installer_url(&legacy_forge)
-            .unwrap()
-            .as_str(),
+        legacy_url.as_str(),
+        "https://maven.minecraftforge.net/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10-installer.jar"
+    );
+    assert_eq!(
+        Mirror::Bmclapi.rewrite_url(legacy_url.as_str()),
         "https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10-installer.jar"
     );
+
+    let nf_url = NeoForgeVersion::new("21.1.72").installer_url().unwrap();
     assert_eq!(
-        bmcl_client
-            .neoforge_installer_url("21.1.72")
-            .unwrap()
-            .as_str(),
+        nf_url.as_str(),
+        "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.72/neoforge-21.1.72-installer.jar"
+    );
+    assert_eq!(
+        Mirror::Bmclapi.rewrite_url(nf_url.as_str()),
         "https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/21.1.72/neoforge-21.1.72-installer.jar"
     );
+    assert_eq!(
+        neoforge_installer_url("47.1.106").unwrap().as_str(),
+        "https://maven.neoforged.net/releases/net/neoforged/forge/47.1.106/forge-47.1.106-installer.jar"
+    );
+    assert_eq!(
+        neoforge_installer_url("1.20.1-47.1.84").unwrap().as_str(),
+        "https://maven.neoforged.net/releases/net/neoforged/forge/1.20.1-47.1.84/forge-1.20.1-47.1.84-installer.jar"
+    );
+
+    let fabric_srv = fabric_server_jar_url("1.21.1", "0.16.5", "1.0.1").unwrap();
+    assert_eq!(
+        fabric_srv.as_str(),
+        "https://meta.fabricmc.net/v2/versions/loader/1.21.1/0.16.5/1.0.1/server/jar"
+    );
+    assert_eq!(
+        Mirror::Bmclapi.rewrite_url(fabric_srv.as_str()),
+        "https://bmclapi2.bangbang93.com/fabric-meta/v2/versions/loader/1.21.1/0.16.5/1.0.1/server/jar"
+    );
+}
+
+#[test]
+fn forge_promotions_and_neoforge_stability_helpers() {
+    let promos: ForgePromotions = serde_json::from_value(json!({
+        "promos": {
+            "1.20.1-recommended": "47.3.0",
+            "1.20.1-latest": "47.3.7",
+            "1.21.1-latest": "52.0.10"
+        }
+    }))
+    .unwrap();
+    assert_eq!(promos.recommended_or_latest("1.20.1"), Some("47.3.0"));
+    assert_eq!(promos.recommended_or_latest("1.21.1"), Some("52.0.10"));
+    assert_eq!(promos.recommended_or_latest("1.99.0"), None);
+
+    assert!(NeoForgeVersion::new("21.1.0-beta").is_beta());
+    assert!(!NeoForgeVersion::new("21.1.0-beta").is_stable());
+    assert!(NeoForgeVersion::new("26.1.0.0-beta.1").is_beta());
+    assert!(!NeoForgeVersion::new("26.1.0.0-alpha.1").is_beta());
+    assert!(!NeoForgeVersion::new("26.1.0.0-alpha.1").is_stable());
+    assert!(NeoForgeVersion::new("21.1.72").is_stable());
+    assert!(NeoForgeVersion::new("1.20.1-47.1.84").is_stable());
+    assert!(!NeoForgeVersion::new("1.20.1-47.1.84").is_beta());
+
+    let mixed = vec![
+        NeoForgeVersion::new("21.1.0-beta"),
+        NeoForgeVersion::new("21.1.72"),
+        NeoForgeVersion::new("21.1.77-beta"),
+    ];
+    assert_eq!(
+        NeoForgeVersion::latest_stable(&mixed).map(|v| v.raw.as_str()),
+        Some("21.1.72")
+    );
+    assert_eq!(
+        NeoForgeVersion::latest_or_prerelease(&mixed).map(|v| v.raw.as_str()),
+        Some("21.1.72")
+    );
+
+    let only_beta = vec![
+        NeoForgeVersion::new("21.5.0-beta"),
+        NeoForgeVersion::new("21.5.1-beta"),
+    ];
+    assert_eq!(NeoForgeVersion::latest_stable(&only_beta), None);
+    assert_eq!(
+        NeoForgeVersion::latest_or_prerelease(&only_beta).map(|v| v.raw.as_str()),
+        Some("21.5.1-beta")
+    );
+}
+
+#[tokio::test]
+async fn loaders_xml_parse_failure_on_mirror_falls_back_to_official() {
+    let mirror_srv = MockServer::start().await;
+    let official_srv = MockServer::start().await;
+
+    mirror_srv.on_get("/net/minecraftforge/forge/maven-metadata.xml", |_| {
+        MockResponse::text(200, "<html>502 mirror proxy page</html>")
+    });
+    official_srv.on_get("/net/minecraftforge/forge/maven-metadata.xml", |_| {
+        MockResponse::text(
+            200,
+            r#"<metadata><versioning><versions><version>1.20.1-47.3.0</version></versions></versioning></metadata>"#,
+        )
+    });
+
+    let http = HttpCore::builder()
+        .mirror(Mirror::Custom(vec![RewriteRule::new(
+            official_srv.base_url(),
+            mirror_srv.base_url(),
+        )]))
+        .resilience(ResiliencePolicy {
+            fallback_to_official: true,
+            ..Default::default()
+        })
+        .build()
+        .unwrap();
+    let client = LoadersClient::from_http(http).with_base_url(official_srv.base_url());
+    let versions = client.forge_versions_for_mc("1.20.1").await.unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].forge_version, "47.3.0");
 }

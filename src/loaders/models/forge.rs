@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::error::Result;
 
 /// Forge `promotions_slim.json` payload mapping `"<mc>-recommended"` / `"<mc>-latest"`
 /// to Forge build numbers.
@@ -26,6 +29,13 @@ impl ForgePromotions {
             .get(&format!("{mc_version}-latest"))
             .map(String::as_str)
     }
+
+    /// Returns the recommended Forge version for `mc_version`, falling back to the latest
+    /// version if no recommended build is listed.
+    pub fn recommended_or_latest(&self, mc_version: &str) -> Option<&str> {
+        self.recommended_for(mc_version)
+            .or_else(|| self.latest_for(mc_version))
+    }
 }
 
 /// Parsed Forge Maven artifact version (`<mc_version>-<forge_version>[-<branch>]`).
@@ -50,6 +60,16 @@ impl ForgeArtifactVersion {
             forge_version,
             branch,
         })
+    }
+
+    /// Builds the canonical Forge installer JAR URL on Forge Maven, preserving any
+    /// legacy branch suffix.
+    pub fn installer_url(&self) -> Result<Url> {
+        crate::loaders::forge_installer_url_with_branch(
+            &self.mc_version,
+            &self.forge_version,
+            self.branch.as_deref(),
+        )
     }
 }
 

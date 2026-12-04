@@ -120,18 +120,17 @@ impl McApi {
         modrinth::ModrinthClient::from_http(self.http.clone())
     }
 
-    /// Returns an authenticated [`curseforge::CurseForgeClient`] sharing this instance's [`HttpCore`].
+    /// Returns a [`curseforge::CurseForgeClient`] sharing this instance's [`HttpCore`].
+    ///
+    /// - When `api_key` is `Some(key)` (non-blank), attaches `x-api-key` only for official
+    ///   requests (never forwarded to third-party mirrors).
+    /// - When `api_key` is `None` (or blank) and the active [`Mirror`] rewrites
+    ///   `https://api.curseforge.com`, constructs a keyless mirror client.
+    /// - Otherwise returns [`Error::InvalidInput`].
     #[cfg(feature = "curseforge")]
     #[cfg_attr(docsrs, doc(cfg(feature = "curseforge")))]
-    pub fn curseforge(&self, api_key: impl Into<String>) -> Result<curseforge::CurseForgeClient> {
+    pub fn curseforge(&self, api_key: Option<&str>) -> Result<curseforge::CurseForgeClient> {
         curseforge::CurseForgeClient::from_http(self.http.clone(), api_key)
-    }
-
-    /// Returns a keyless [`curseforge::CurseForgeClient`] (for mirrors such as `Mirror::Mcim`).
-    #[cfg(feature = "curseforge")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "curseforge")))]
-    pub fn curseforge_keyless(&self) -> curseforge::CurseForgeClient {
-        curseforge::CurseForgeClient::keyless(self.http.clone())
     }
 
     /// Returns a [`yggdrasil::YggdrasilClient`] targeting `api_root` and sharing this [`HttpCore`].

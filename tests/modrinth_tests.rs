@@ -1,13 +1,13 @@
 mod common;
 
 use common::{MockResponse, MockServer};
-use mc_api::modrinth::ModrinthClient;
-use mc_api::modrinth::models::{
+use mcapi::modrinth::ModrinthClient;
+use mcapi::modrinth::models::{
     CreateProjectRequest, CreateVersionData, Facet, FacetBuilder, FacetOperator, HashAlgorithm,
     LatestVersionsBody, ProjectType, SearchIndex, SearchQuery, SideSupport, UploadFile,
     VersionType,
 };
-use mc_api::{Error, HttpCore, Mirror, RewriteRule};
+use mcapi::{Error, HttpCore, Mirror, RewriteRule};
 use serde_json::json;
 
 fn sample_project_json(id: &str, slug: &str) -> serde_json::Value {
@@ -142,7 +142,7 @@ async fn modrinth_search_project_and_hash_update_endpoints() {
         )
     });
 
-    let client = ModrinthClient::new("mc-api-test/0.1")
+    let client = ModrinthClient::new("mcapi-test/0.1")
         .unwrap()
         .with_base_url(mock.base_url());
 
@@ -376,4 +376,63 @@ async fn chunked_project_lookup() {
         .unwrap();
     assert_eq!(projects.len(), 2);
     assert_eq!(mock.recorded_requests().len(), 2);
+}
+
+#[tokio::test]
+async fn chunked_hash_lookup_and_version_primary_file() {
+    let mock = MockServer::start().await;
+    let h1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let h2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    mock.enqueue(MockResponse::json(
+        200,
+        &json!({ h1: sample_version_json("ver00001", "AANobbMI") }),
+    ));
+    mock.enqueue(MockResponse::json(
+        200,
+        &json!({ h2: sample_version_json("ver00002", "P7dR8mSH") }),
+    ));
+
+    let client = ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(mock.base_url());
+    let empty = client
+        .get_versions_from_hashes_chunked(&[], HashAlgorithm::Sha1, 100)
+        .await
+        .unwrap();
+    assert!(empty.is_empty());
+    assert!(mock.recorded_requests().is_empty());
+
+    // Invalid hash rejected before hitting network
+    assert!(matches!(
+        client
+            .get_versions_from_hashes_chunked(&["not-a-hash"], HashAlgorithm::Sha1, 10)
+            .await
+            .unwrap_err(),
+        Error::InvalidHash { .. }
+    ));
+
+    let map = client
+        .get_versions_from_hashes_chunked(&[h1, h2], HashAlgorithm::Sha1, 1)
+        .await
+        .unwrap();
+    assert_eq!(mock.recorded_requests().len(), 2);
+    assert_eq!(map[h1].id, "ver00001");
+    assert_eq!(map[h2].id, "ver00002");
+
+    // Version::primary_file picks primary, falls back to first, or None if empty
+    let mut v = map[h1].clone();
+    assert_eq!(
+        v.primary_file().unwrap().filename,
+        "sodium-fabric-mc1.20.1-0.5.3.jar"
+    );
+    let mut secondary = v.files[0].clone();
+    secondary.primary = false;
+    secondary.filename = "sources.jar".to_string();
+    v.files.insert(0, secondary);
+    assert_eq!(
+        v.primary_file().unwrap().filename,
+        "sodium-fabric-mc1.20.1-0.5.3.jar"
+    );
+    v.files[1].primary = false;
+    assert_eq!(v.primary_file().unwrap().filename, "sources.jar");
+    v.files.clear();
+    assert!(v.primary_file().is_none());
 }

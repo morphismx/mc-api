@@ -1,9 +1,9 @@
 mod common;
 
 use common::{MockResponse, MockServer};
-use mc_api::Error;
-use mc_api::blessing::BlessingClient;
-use mc_api::blessing::models::{
+use mcapi::Error;
+use mcapi::blessing::BlessingClient;
+use mcapi::blessing::models::{
     ClosetCategory, CslProfile, SkinlibFilter, SkinlibListQuery, TextureModel, UploadTextureRequest,
 };
 use serde_json::json;

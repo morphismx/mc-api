@@ -8,6 +8,37 @@ use super::{DEFAULT_BMCLAPI_URL, DEFAULT_FORGE_FILES_URL, DEFAULT_FORGE_MAVEN_UR
 use crate::error::Result;
 use crate::util::encode_path_segment;
 
+/// Builds the canonical Forge installer JAR URL on Forge Maven.
+///
+/// Apply [`crate::Mirror::rewrite_url`] / [`crate::Mirror::candidate_urls`] or pass directly
+/// to [`crate::HttpCore::get_stream`] for mirror routing and fallback.
+pub fn forge_installer_url(mc_version: &str, forge_version: &str) -> Result<Url> {
+    forge_installer_url_with_branch(mc_version, forge_version, None)
+}
+
+/// Builds the canonical Forge installer JAR URL with an optional legacy Maven branch suffix
+/// (e.g. `1.7.10-10.13.4.1614-1.7.10`).
+pub fn forge_installer_url_with_branch(
+    mc_version: &str,
+    forge_version: &str,
+    branch: Option<&str>,
+) -> Result<Url> {
+    let mc = encode_path_segment(mc_version)?;
+    let forge = encode_path_segment(forge_version)?;
+    let full_ver = match branch.filter(|b| !b.is_empty()) {
+        Some(b) => format!("{mc}-{forge}-{}", encode_path_segment(b)?),
+        None => format!("{mc}-{forge}"),
+    };
+    build_maven_artifact_url(
+        DEFAULT_FORGE_MAVEN_URL,
+        "net.minecraftforge",
+        "forge",
+        &full_ver,
+        Some("installer"),
+        "jar",
+    )
+}
+
 impl LoadersClient {
     /// Fetches and parses Forge's `maven-metadata.xml` via `quick-xml`.
     pub async fn forge_maven_metadata(&self) -> Result<MavenMetadata> {
@@ -39,47 +70,6 @@ impl LoadersClient {
             "/net/minecraftforge/forge/promotions_slim.json",
         );
         self.http.get_json(&url).await
-    }
-
-    /// Builds the Forge installer JAR URL for `mc_version` and `forge_version`,
-    /// routed through the active mirror.
-    pub fn forge_installer_url(&self, mc_version: &str, forge_version: &str) -> Result<Url> {
-        self.forge_installer_url_with_branch(mc_version, forge_version, None)
-    }
-
-    /// Builds the Forge installer JAR URL with an optional legacy Maven branch suffix
-    /// (e.g. `1.7.10-10.13.4.1614-1.7.10`), routed through the active mirror.
-    pub fn forge_installer_url_with_branch(
-        &self,
-        mc_version: &str,
-        forge_version: &str,
-        branch: Option<&str>,
-    ) -> Result<Url> {
-        let mc = encode_path_segment(mc_version)?;
-        let forge = encode_path_segment(forge_version)?;
-        let full_ver = match branch.filter(|b| !b.is_empty()) {
-            Some(b) => format!("{mc}-{forge}-{}", encode_path_segment(b)?),
-            None => format!("{mc}-{forge}"),
-        };
-        let official = build_maven_artifact_url(
-            self.host(DEFAULT_FORGE_MAVEN_URL),
-            "net.minecraftforge",
-            "forge",
-            &full_ver,
-            Some("installer"),
-            "jar",
-        )?;
-        Ok(Url::parse(&self.http.resolve_url(official.as_str()))?)
-    }
-
-    /// Builds the Forge installer JAR URL directly from a parsed [`ForgeArtifactVersion`],
-    /// preserving any legacy branch suffix.
-    pub fn forge_artifact_installer_url(&self, artifact: &ForgeArtifactVersion) -> Result<Url> {
-        self.forge_installer_url_with_branch(
-            &artifact.mc_version,
-            &artifact.forge_version,
-            artifact.branch.as_deref(),
-        )
     }
 
     /// Lists Forge builds for `mc_version` from BMCLAPI `/forge/minecraft/{mcversion}`.

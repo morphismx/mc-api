@@ -2,11 +2,11 @@ mod common;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use common::{MockResponse, MockServer};
-use mc_api::mojang::models::{
+use mcapi::mojang::models::{
     AssetIndex, DeviceCodePollStatus, ReleaseType, SkinVariant, TextureType,
 };
-use mc_api::mojang::{MojangClient, XstsErrorKind};
-use mc_api::{Error, McUuid, Mirror};
+use mcapi::mojang::{MojangClient, XstsErrorKind};
+use mcapi::{Error, McUuid, Mirror};
 use serde_json::json;
 
 #[tokio::test]
@@ -486,7 +486,7 @@ fn piston_legacy_asset_index_fields_deserialize() {
 
 #[tokio::test]
 async fn pkce_rfc7636_vector_and_chunked_uuids_by_usernames() {
-    use mc_api::mojang::models::PkcePair;
+    use mcapi::mojang::models::PkcePair;
 
     // RFC 7636 Appendix B test vector.
     let pkce = PkcePair::from_verifier("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk").unwrap();

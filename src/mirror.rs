@@ -37,7 +37,7 @@ pub enum Mirror {
     Official,
     /// Route Mojang, Piston, Fabric, Forge, NeoForge, and authlib-injector URLs through BMCLAPI.
     Bmclapi,
-    /// Route Modrinth and CurseForge API URLs through MCIMirror.
+    /// Route Modrinth and CurseForge API and download CDN URLs through MCIMirror.
     Mcim,
     /// Combines BMCLAPI (Mojang/Loaders/ALI) and MCIM (Modrinth/CurseForge).
     China,
@@ -123,6 +123,12 @@ const MCIM_RULES: &[(&str, &str)] = &[
         "https://api.curseforge.com",
         "https://mod.mcimirror.top/curseforge",
     ),
+    ("https://cdn.modrinth.com", "https://mod.mcimirror.top"),
+    ("https://edge.forgecdn.net", "https://mod.mcimirror.top"),
+    (
+        "https://mediafilez.forgecdn.net",
+        "https://mod.mcimirror.top",
+    ),
 ];
 
 impl Mirror {
@@ -161,6 +167,55 @@ impl Mirror {
     /// Returns `true` if `self` rewrites `url` to a different target URL.
     pub fn is_rewritten(&self, url: &str) -> bool {
         self.rewrite_url(url) != url
+    }
+
+    /// Returns all distinct candidate URLs for `official_url` in priority order
+    /// (matching mirror URLs first, followed by `official_url` as the final fallback).
+    pub fn candidate_urls(&self, official_url: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        self.collect_mirror_candidates(official_url, &mut out);
+        push_unique(&mut out, official_url.to_string());
+        out
+    }
+
+    fn collect_mirror_candidates(&self, official_url: &str, out: &mut Vec<String>) {
+        match self {
+            Mirror::Official => {}
+            Mirror::Bmclapi => push_static_rule(BMCLAPI_RULES, official_url, out),
+            Mirror::Mcim => push_static_rule(MCIM_RULES, official_url, out),
+            Mirror::China => {
+                push_static_rule(BMCLAPI_RULES, official_url, out);
+                push_static_rule(MCIM_RULES, official_url, out);
+            }
+            Mirror::Combined(mirrors) => {
+                for mirror in mirrors {
+                    mirror.collect_mirror_candidates(official_url, out);
+                }
+            }
+            Mirror::Custom(rules) => {
+                for rule in rules {
+                    if let Some(rewritten) = rule.apply(official_url)
+                        && rewritten != official_url
+                    {
+                        push_unique(out, rewritten);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn push_static_rule(rules: &[(&str, &str)], official_url: &str, out: &mut Vec<String>) {
+    if let Some(rewritten) = apply_static_rules(rules, official_url)
+        && rewritten != official_url
+    {
+        push_unique(out, rewritten);
+    }
+}
+
+fn push_unique(out: &mut Vec<String>, url: String) {
+    if !out.contains(&url) {
+        out.push(url);
     }
 }
 

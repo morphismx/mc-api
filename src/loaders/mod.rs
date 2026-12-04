@@ -7,10 +7,14 @@ pub mod models;
 mod neoforge;
 mod quilt;
 
+pub use fabric::fabric_server_jar_url;
+pub use forge::{forge_installer_url, forge_installer_url_with_branch};
+pub use neoforge::neoforge_installer_url;
+
 use serde::de::DeserializeOwned;
 
 use self::models::MavenMetadata;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::http::HttpCore;
 use crate::mirror::Mirror;
 use crate::util::{encode_path_segment, trim_trailing_slash};
@@ -70,8 +74,23 @@ impl LoadersClient {
     }
 
     pub(crate) async fn get_maven_metadata(&self, url: &str) -> Result<MavenMetadata> {
-        let xml = self.http.get_text(url).await?;
-        Ok(quick_xml::de::from_str(&xml)?)
+        self.http
+            .get_text_parsed(url, |xml| {
+                let meta: MavenMetadata = quick_xml::de::from_str(xml)?;
+                if meta.group_id.is_empty()
+                    && meta.artifact_id.is_empty()
+                    && meta.versions().is_empty()
+                    && meta.versioning.latest.is_none()
+                    && meta.versioning.release.is_none()
+                {
+                    return Err(Error::Xml(quick_xml::DeError::Custom(
+                        "empty maven-metadata.xml (possible HTML/non-metadata response)"
+                            .to_string(),
+                    )));
+                }
+                Ok(meta)
+            })
+            .await
     }
 
     pub(crate) async fn get_meta_opt_segment<T: DeserializeOwned>(
