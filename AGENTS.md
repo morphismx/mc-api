@@ -13,7 +13,7 @@ Engineering guide for AI coding agents and maintainers working on `mcapi`.
 
 ```text
 src/
-├── lib.rs            # Crate root, feature-gated module exports, McApi facade
+├── lib.rs            # Crate root, feature-gated module exports, McApi facade & McApiBuilder
 ├── error.rs          # Unified #[non_exhaustive] Error enum and Result<T>
 ├── http.rs           # Arc-backed HttpClient, ResiliencePolicy, mirror fallback, rate-limit/retry, redirect & error body guards
 ├── mirror.rs         # Mirror presets (Official, Bmclapi, Mcim, China, Combined, Custom) & RewriteRule
@@ -68,16 +68,39 @@ Follow these invariants strictly when adding or modifying code:
    - Mark evolving upstream API enums and public config/error types `#[non_exhaustive]` where adding fields/variants should remain semver-compatible; keep small closed protocol/domain enums (e.g. `SortOrder`, `TextureState`, `HashAlgorithm`) exhaustive.
    - Prefer forward-compatible `Unknown(String)` / `#[serde(other)]` variants for upstream API enums whose value sets evolve independently.
 
-6. **Idiomatic Rust Naming & Query Builders**
-   - Read-only client queries use noun/plural-noun names without `get_`, `list_`, or `lookup_` prefixes (e.g. `project`, `projects`, `categories`, `mod_info`, `skinlib`, `profiles_by_names`). Keep explicit verbs for actions, searches, checks, and mutations (`search`, `search_mods`, `check_*`, `create_*`, `modify_*`, `delete_*`, `upload_*`, `match_*`, `login`, `authenticate`).
-   - Fluent builder setters (on `McApiBuilder`, `HttpClientBuilder`, `ResiliencePolicy`, and `*Query` structs) omit the `with_` prefix; reserve `with_*` for non-builder in-place client configuration (e.g. `with_base_url`).
-   - Name fluent query parameter structs `*Query`, derive `Default`, expose `pub` fields, and provide complete setter coverage for every query field.
-
-7. **URL, Redirect & Input Safety**
+6. **URL, Redirect & Input Safety**
    - Always percent-encode untrusted path segments with `crate::util::encode_path_segment`.
    - Validate user-supplied IDs/slugs/hashes before interpolating into URLs (see `src/modrinth/mod.rs`).
    - Strip trailing slashes from base URLs with `crate::util::trim_trailing_slash`.
    - Preserve `safe_redirect_policy()` (refuses HTTPS → HTTP downgrades, caps redirect hops) and bounded error body reads (`MAX_ERROR_BODY_BYTES`).
+
+## API Naming & Design Standards
+
+1. **Caller-Oriented Names (No Internal Jargon)**
+   - Name public types after what callers use them for, not internal layering (`HttpClient`, not `HttpCore` / `Manager` / `Helper`).
+   - Name integration test files after the module or feature under test (`tests/http_tests.rs`, not `core_tests.rs`).
+   - Avoid accessor collisions with wrapper types (`HttpClient::reqwest_client()` / `HttpClientBuilder::reqwest_client(...)` instead of `.client()`).
+
+2. **Symmetric Builders**
+   - Configurable facades and shared transports expose `Foo::builder() -> FooBuilder` with a terminal `.build() -> Result<Foo>` (`McApi::builder().build()`, `HttpClient::builder().build()`).
+   - Never add cross-type terminal methods such as `build_api()`.
+   - Fluent builder setters (on `McApiBuilder`, `HttpClientBuilder`, `ResiliencePolicy`, `*Query`, and `*Request` builders) omit the `with_` prefix.
+
+3. **No Module-Name Stuttering**
+   - Single-platform modules rely on the module path as namespace and omit redundant module prefixes on types, methods, and functions (e.g., `bmclapi::{ForgeEntry, OptiFineEntry}`, `OptiFineEntry::download_url`, `blessing::models::{User, Player}`, `curseforge::{fingerprint, fingerprint_reader, fingerprint_file}`).
+   - Keep provider prefixes only in multi-provider aggregate modules whose flat re-exports require disambiguation (`loaders::models::{Fabric*, Quilt*, Forge*, NeoForge*, LiteLoader*}`, `java::models::{Mojang*, Adoptium*, Azul*}`).
+
+4. **Consistent Model Suffixes**
+   - Optional filter/pagination structs: `*Query` (`#[derive(Default)]`, `pub` fields, complete fluent setter coverage; avoid `List` or `Params` suffixes — e.g., `VersionsQuery`, `SkinlibQuery`, `ModFilesQuery`).
+   - Mutation/action payloads (including query-encoded writes with required fields): `<Verb><Noun>Request` (e.g., `CreateProjectRequest`, `AddGalleryImageRequest`, `ModifyGalleryImageRequest`) with `::new(<required…>)` and fluent setters for optional fields.
+   - Structured API/auth return types: `*Response` (avoid backend envelope names like `Data` — e.g., `LoginResponse`, `AuthenticateResponse`).
+   - Align shared domain model names across modules where shapes match (e.g., `NameUuidEntry` in both `mojang::models` and `yggdrasil::models`, avoiding `Lookup` suffixes).
+
+5. **Consistent Verbs & Constructors**
+   - Read-only queries use noun/plural-noun names without `get_`, `list_`, or `lookup_` prefixes (`project`, `projects`, `categories`, `mod_info`, `skinlib`, `profiles_by_names`); keep explicit verbs for actions, searches, checks, and mutations (`search`, `search_mods`, `check_*`, `create_*`, `modify_*`, `delete_*`, `upload_*`, `match_*`, `login`, `authenticate`).
+   - Reserve `with_*` exclusively for `self -> Self` in-place client modifiers (`with_base_url`). Associated constructors without `self` use constructor names (`new`, `from_http`, `new_with_*`, `keyless`, `discover`, `discover_with_http`).
+   - Pure URL helpers omit `build_` prefixes (`loaders::maven_artifact_url`, `forge_installer_url`, `MojangClient::ms_authorize_url`, `OptiFineEntry::download_url`), and module-level URL helpers are re-exported at the platform module root.
+   - Prefer semantic names over leaked Rust trait names (`fingerprint_reader`, not `fingerprint_read_seek`).
 
 ## Code Style & Lints
 

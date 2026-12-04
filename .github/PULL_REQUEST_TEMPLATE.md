@@ -18,3 +18,4 @@
 - [ ] Feature gates (`#[cfg(feature = "...")]` + `#[cfg_attr(docsrs, doc(cfg(...)))]`) and `--no-default-features` verified
 - [ ] `RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps` passes
 - [ ] Authenticated / credential-bearing paths bypass mirrors (`send_direct*`) and redact secrets (`[REDACTED]`) *(if applicable)*
+- [ ] Public API naming follows [AGENTS.md](AGENTS.md#api-naming--design-standards) *(no stuttering, symmetric builders, consistent `*Query`/`*Request`/`*Response` suffixes)*
