@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -28,18 +35,30 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets -- -D warnings
       - run: cargo clippy --all-targets --all-features -- -D warnings
+
+  msrv:
+    name: MSRV (1.88.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --all-features
 
   test:
     name: Test (${{ matrix.os }})
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - run: cargo test
       - run: cargo test --all-features
 
   features-and-docs:
@@ -52,8 +71,14 @@ jobs:
       - run: cargo check --no-default-features
       - run: cargo check --no-default-features --features "full,tls-native"
       - run: cargo check --no-default-features --features "full,tls-rustls-no-provider"
+      - run: cargo check --no-default-features --features "http,tracing,tls-aws-lc"
       - run: cargo test --no-default-features --features "mojang,modrinth,tls-aws-lc"
-      - run: cargo test --no-default-features --features "slp"
+      - run: cargo test --no-default-features --features "modrinth-write,tls-aws-lc"
+      - run: cargo test --no-default-features --features "curseforge,tls-aws-lc"
+      - run: cargo test --no-default-features --features "blessing,tls-aws-lc"
+      - run: cargo test --no-default-features --features "loaders,tls-aws-lc"
+      - run: cargo test --no-default-features --features "bmclapi,tls-aws-lc"
+      - run: cargo test --no-default-features --features "java,tls-aws-lc"
       - run: cargo test --no-default-features --features "yggdrasil,tls-aws-lc"
       - run: cargo test --no-default-features --features "yggdrasil-verify,tls-aws-lc"
       - run: cargo doc --all-features --no-deps

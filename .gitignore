@@ -1,2 +1,10 @@
 /target
 /.idea/
+/.vscode/
+*.rs.bk
+*.pdb
+.DS_Store
+Thumbs.db
+.env
+.env.*
+.direnv/
