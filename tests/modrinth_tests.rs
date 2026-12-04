@@ -1,0 +1,379 @@
+mod common;
+
+use common::{MockResponse, MockServer};
+use mc_api::modrinth::ModrinthClient;
+use mc_api::modrinth::models::{
+    CreateProjectRequest, CreateVersionData, Facet, FacetBuilder, FacetOperator, HashAlgorithm,
+    LatestVersionsBody, ProjectType, SearchIndex, SearchQuery, SideSupport, UploadFile,
+    VersionType,
+};
+use mc_api::{Error, HttpCore, Mirror, RewriteRule};
+use serde_json::json;
+
+fn sample_project_json(id: &str, slug: &str) -> serde_json::Value {
+    json!({
+        "id": id,
+        "slug": slug,
+        "project_type": "mod",
+        "team": "team0001",
+        "title": "Sodium",
+        "description": "Fast rendering engine",
+        "body": "# Sodium",
+        "published": "2020-07-01T00:00:00Z",
+        "updated": "2024-01-01T00:00:00Z",
+        "status": "approved",
+        "license": { "id": "LGPL-3.0-only", "name": "LGPL-3.0" },
+        "client_side": "required",
+        "server_side": "unsupported",
+        "downloads": 50000000,
+        "followers": 10000,
+        "categories": ["optimization"],
+        "additional_categories": [],
+        "game_versions": ["1.20.1"],
+        "loaders": ["fabric"],
+        "versions": ["ver00001"]
+    })
+}
+
+fn sample_version_json(id: &str, project_id: &str) -> serde_json::Value {
+    json!({
+        "id": id,
+        "project_id": project_id,
+        "author_id": "user0001",
+        "featured": true,
+        "name": "Sodium 0.5.3",
+        "version_number": "mc1.20.1-0.5.3",
+        "date_published": "2023-09-01T00:00:00Z",
+        "downloads": 12345,
+        "version_type": "release",
+        "status": "listed",
+        "files": [{
+            "hashes": {
+                "sha1": "0123456789abcdef0123456789abcdef01234567",
+                "sha512": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            },
+            "url": "https://cdn.modrinth.com/data/AANobbMI/versions/ver00001/sodium.jar",
+            "filename": "sodium-fabric-mc1.20.1-0.5.3.jar",
+            "primary": true,
+            "size": 987654
+        }],
+        "dependencies": [],
+        "game_versions": ["1.20.1"],
+        "loaders": ["fabric"]
+    })
+}
+
+#[test]
+fn facet_builder_produces_valid_cnf_json() {
+    let facets = FacetBuilder::new()
+        .and(Facet::ProjectType(ProjectType::Mod))
+        .or_group([
+            Facet::Categories("fabric".to_string()),
+            Facet::Categories("quilt".to_string()),
+        ])
+        .and(Facet::Downloads(FacetOperator::GreaterOrEqual, 1000));
+
+    assert_eq!(
+        facets.to_json_string(),
+        r#"[["project_type:mod"],["categories:fabric","categories:quilt"],["downloads>=1000"]]"#
+    );
+}
+
+#[tokio::test]
+async fn modrinth_search_project_and_hash_update_endpoints() {
+    let mock = MockServer::start().await;
+    let proj = sample_project_json("AANobbMI", "sodium");
+    let ver = sample_version_json("ver00001", "AANobbMI");
+
+    mock.on_get_prefix("/v2/search", |req| {
+        assert!(req.path.contains("query=sodium"));
+        assert!(req.path.contains("index=downloads"));
+        MockResponse::json(
+            200,
+            &json!({
+                "hits": [{
+                    "project_id": "AANobbMI",
+                    "project_type": "mod",
+                    "slug": "sodium",
+                    "author": "jellysquid3",
+                    "title": "Sodium",
+                    "description": "Fast rendering",
+                    "categories": ["optimization"],
+                    "display_categories": ["optimization"],
+                    "versions": ["1.20.1"],
+                    "downloads": 50000000,
+                    "follows": 10000,
+                    "date_created": "2020-07-01T00:00:00Z",
+                    "date_modified": "2024-01-01T00:00:00Z",
+                    "license": "LGPL-3.0-only",
+                    "client_side": "required",
+                    "server_side": "unsupported"
+                }],
+                "offset": 0,
+                "limit": 10,
+                "total_hits": 1
+            }),
+        )
+    });
+
+    mock.on_get("/v2/project/sodium", move |_| {
+        MockResponse::json(200, &proj)
+    });
+
+    let sha1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    mock.on_post("/v2/version_files/update", {
+        let v = ver.clone();
+        move |req| {
+            let body: serde_json::Value = req.json_body().unwrap();
+            assert_eq!(body["algorithm"], "sha1");
+            assert_eq!(body["hashes"], json!([sha1]));
+            MockResponse::json(200, &json!({ sha1: v }))
+        }
+    });
+
+    mock.on_get("/v2/tag/loader", |_| {
+        MockResponse::json(
+            200,
+            &json!([{
+                "icon": "<svg/>",
+                "name": "fabric",
+                "supported_project_types": ["mod"]
+            }]),
+        )
+    });
+
+    let client = ModrinthClient::new("mc-api-test/0.1")
+        .unwrap()
+        .with_base_url(mock.base_url());
+
+    let search = client
+        .search(
+            &SearchQuery::new()
+                .query("sodium")
+                .facets(FacetBuilder::new().and(Facet::ProjectType(ProjectType::Mod)))
+                .index(SearchIndex::Downloads)
+                .limit(10),
+        )
+        .await
+        .unwrap();
+    assert_eq!(search.hits[0].slug, "sodium");
+
+    let project = client.get_project("sodium").await.unwrap();
+    assert_eq!(project.id, "AANobbMI");
+
+    let updates = client
+        .get_latest_versions_from_hashes(&LatestVersionsBody {
+            hashes: vec![sha1.to_string()],
+            algorithm: HashAlgorithm::Sha1,
+            loaders: vec!["fabric".to_string()],
+            game_versions: vec!["1.20.1".to_string()],
+        })
+        .await
+        .unwrap();
+    assert_eq!(updates[sha1].id, "ver00001");
+
+    let loaders = client.list_loaders().await.unwrap();
+    assert_eq!(loaders[0].name, "fabric");
+
+    // Client-side validation rejects invalid SHA1 before hitting network
+    let bad = client
+        .get_version_from_hash("not-a-sha1", HashAlgorithm::Sha1, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(bad, Error::InvalidHash { .. }));
+}
+
+#[tokio::test]
+async fn modrinth_authed_creator_multipart_and_rate_limit() {
+    let mock = MockServer::start().await;
+    let proj = sample_project_json("NEWPROJ1", "my-mod");
+    let ver = sample_version_json("NEWVER01", "NEWPROJ1");
+
+    mock.on_post("/v2/project", move |req| {
+        assert_eq!(req.header("authorization"), Some("mrp_secret_token"));
+        let body = req.body_text();
+        assert!(body.contains("my-mod"));
+        assert!(body.contains("name=\"icon\""));
+        MockResponse::json(200, &proj)
+    });
+
+    mock.on_post("/v2/version", move |req| {
+        assert_eq!(req.header("authorization"), Some("mrp_secret_token"));
+        let body = req.body_text();
+        assert!(body.contains("file0"));
+        MockResponse::json(200, &ver)
+    });
+
+    mock.on_get("/v2/user", |req| {
+        assert_eq!(req.header("authorization"), Some("mrp_secret_token"));
+        MockResponse::text(429, "rate limited").with_header("X-Ratelimit-Reset", "12")
+    });
+
+    let client = ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(mock.base_url());
+    let authed = client.authed("mrp_secret_token");
+
+    let created = authed
+        .create_project(
+            &CreateProjectRequest {
+                slug: "my-mod".to_string(),
+                title: "My Mod".to_string(),
+                description: "Desc".to_string(),
+                categories: vec!["utility".to_string()],
+                client_side: SideSupport::Required,
+                server_side: SideSupport::Optional,
+                body: "Body".to_string(),
+                project_type: ProjectType::Mod,
+                license_id: "MIT".to_string(),
+                license_url: None,
+                issues_url: None,
+                source_url: None,
+                wiki_url: None,
+                discord_url: None,
+                is_draft: false,
+                initial_versions: None,
+            },
+            Some(UploadFile::new("icon.png", "image/png", vec![1, 2, 3, 4])),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.id, "NEWPROJ1");
+
+    let created_ver = authed
+        .create_version(
+            &CreateVersionData {
+                name: "1.0.0".to_string(),
+                version_number: "1.0.0".to_string(),
+                changelog: None,
+                dependencies: Vec::new(),
+                game_versions: vec!["1.20.1".to_string()],
+                version_type: VersionType::Release,
+                loaders: vec!["fabric".to_string()],
+                featured: true,
+                status: None,
+                requested_status: None,
+                project_id: "NEWPROJ1".to_string(),
+                file_parts: vec!["file0".to_string()],
+                primary_file: Some("file0".to_string()),
+            },
+            vec![(
+                "file0".to_string(),
+                UploadFile::new(
+                    "mod.jar",
+                    "application/java-archive",
+                    vec![0x50, 0x4b, 3, 4],
+                ),
+            )],
+        )
+        .await
+        .unwrap();
+    assert_eq!(created_ver.id, "NEWVER01");
+
+    let rate_err = authed.get_current_user().await.unwrap_err();
+    assert!(matches!(
+        rate_err,
+        Error::RateLimitExceeded {
+            retry_after_secs: 12,
+            ..
+        }
+    ));
+
+    // Invalid mime type must fail explicitly instead of uploading 0 bytes
+    let mime_err = authed
+        .create_version(
+            &CreateVersionData {
+                name: "1.0.0".to_string(),
+                version_number: "1.0.0".to_string(),
+                changelog: None,
+                dependencies: Vec::new(),
+                game_versions: vec!["1.20.1".to_string()],
+                version_type: VersionType::Release,
+                loaders: vec!["fabric".to_string()],
+                featured: true,
+                status: None,
+                requested_status: None,
+                project_id: "NEWPROJ1".to_string(),
+                file_parts: vec!["file0".to_string()],
+                primary_file: Some("file0".to_string()),
+            },
+            vec![(
+                "file0".to_string(),
+                UploadFile::new("mod.jar", "not a valid\nmime", vec![1, 2, 3]),
+            )],
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(mime_err, Error::Http(_)));
+}
+
+#[tokio::test]
+async fn modrinth_authed_bypasses_mirror_and_encodes_version_number() {
+    let mirror_srv = MockServer::start().await;
+    let official_srv = MockServer::start().await;
+    let ver = sample_version_json("ver00001", "sodium");
+
+    official_srv.on_route(
+        Some("GET".into()),
+        "/v2/project/sodium/version/1.0.0%2Bfabric",
+        move |_| MockResponse::json(200, &ver),
+    );
+    official_srv.on_post("/v2/project/sodium/follow", |req| {
+        assert_eq!(req.header("authorization"), Some("mrp_secret"));
+        MockResponse::empty(204)
+    });
+
+    let http = HttpCore::builder()
+        .mirror(Mirror::Custom(vec![RewriteRule::new(
+            official_srv.base_url(),
+            mirror_srv.base_url(),
+        )]))
+        .build()
+        .unwrap();
+    let client = ModrinthClient::from_http(http).with_base_url(official_srv.base_url());
+
+    // Public read uses mirror; check official works when mirror isn't hit for direct authed call
+    client
+        .authed("mrp_secret")
+        .follow_project("sodium")
+        .await
+        .unwrap();
+    assert!(mirror_srv.recorded_requests().is_empty());
+    assert_eq!(official_srv.recorded_requests().len(), 1);
+
+    let direct_client =
+        ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(official_srv.base_url());
+    let v = direct_client
+        .get_project_version("sodium", "1.0.0+fabric")
+        .await
+        .unwrap();
+    assert_eq!(v.id, "ver00001");
+}
+
+#[test]
+fn forward_compatible_unknown_string_enums_deserialize() {
+    let pt: ProjectType = serde_json::from_value(json!("future_kind")).unwrap();
+    assert_eq!(pt, ProjectType::Unknown);
+    let ss: SideSupport = serde_json::from_value(json!("client_only_new")).unwrap();
+    assert_eq!(ss, SideSupport::Unknown);
+    let vt: VersionType = serde_json::from_value(json!("nightly")).unwrap();
+    assert_eq!(vt, VersionType::Unknown);
+}
+
+#[tokio::test]
+async fn chunked_project_lookup() {
+    let mock = MockServer::start().await;
+    mock.enqueue(MockResponse::json(
+        200,
+        &json!([sample_project_json("AANobbMI", "sodium")]),
+    ));
+    mock.enqueue(MockResponse::json(
+        200,
+        &json!([sample_project_json("P7dR8mSH", "fabric-api")]),
+    ));
+    let client = ModrinthClient::from_http(HttpCore::new().unwrap()).with_base_url(mock.base_url());
+    let projects = client
+        .get_projects_chunked(&["AANobbMI", "P7dR8mSH"], 1)
+        .await
+        .unwrap();
+    assert_eq!(projects.len(), 2);
+    assert_eq!(mock.recorded_requests().len(), 2);
+}

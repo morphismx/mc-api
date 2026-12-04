@@ -1,0 +1,540 @@
+mod common;
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use common::{MockResponse, MockServer};
+use mc_api::mojang::models::{
+    AssetIndex, DeviceCodePollStatus, ReleaseType, SkinVariant, TextureType,
+};
+use mc_api::mojang::{MojangClient, XstsErrorKind};
+use mc_api::{Error, McUuid, Mirror};
+use serde_json::json;
+
+#[tokio::test]
+async fn microsoft_to_minecraft_login_chain_and_xsts_errors() {
+    let mock = MockServer::start().await;
+    let player_uuid = McUuid::offline_player("Alex");
+
+    mock.on_route(
+        Some("POST".into()),
+        "/consumers/oauth2/v2.0/devicecode",
+        |_| {
+            MockResponse::json(
+                200,
+                &json!({
+                    "user_code": "ABCD-1234",
+                    "device_code": "dev-code-xyz",
+                    "verification_uri": "https://www.microsoft.com/link",
+                    "expires_in": 900,
+                    "interval": 1
+                }),
+            )
+        },
+    );
+    mock.enqueue(MockResponse::json(
+        400,
+        &json!({ "error": "authorization_pending" }),
+    ));
+    mock.enqueue(MockResponse::json(
+        200,
+        &json!({
+            "token_type": "Bearer",
+            "scope": "XboxLive.signin offline_access",
+            "expires_in": 3600,
+            "access_token": "ms-access-token",
+            "refresh_token": "ms-refresh-token"
+        }),
+    ));
+
+    mock.on_post("/user/authenticate", |req| {
+        let body: serde_json::Value = req.json_body().unwrap();
+        assert_eq!(body["Properties"]["RpsTicket"], "d=ms-access-token");
+        MockResponse::json(
+            200,
+            &json!({
+                "IssueInstant": "2026-01-01T00:00:00Z",
+                "NotAfter": "2026-01-02T00:00:00Z",
+                "Token": "xbl-tok",
+                "DisplayClaims": { "xui": [{ "uhs": "uhs-12345" }] }
+            }),
+        )
+    });
+
+    mock.on_post("/xsts/authorize", |req| {
+        let body: serde_json::Value = req.json_body().unwrap();
+        let tok = body["Properties"]["UserTokens"][0].as_str().unwrap();
+        match tok {
+            "xbl-no-xbox" => MockResponse::json(
+                401,
+                &json!({
+                    "XErr": 2148916233_u64,
+                    "Message": "No Xbox account",
+                    "Redirect": "https://start.ui.xboxlive.com"
+                }),
+            ),
+            "xbl-child" => MockResponse::json(
+                401,
+                &json!({
+                    "XErr": 2148916238_u64,
+                    "Message": "Child account",
+                    "Redirect": "https://start.ui.xboxlive.com"
+                }),
+            ),
+            _ => MockResponse::json(
+                200,
+                &json!({
+                    "IssueInstant": "2026-01-01T00:00:00Z",
+                    "NotAfter": "2026-01-01T16:00:00Z",
+                    "Token": "xsts-tok",
+                    "DisplayClaims": { "xui": [{ "uhs": "uhs-12345" }] }
+                }),
+            ),
+        }
+    });
+
+    mock.on_route(
+        Some("POST".into()),
+        "/authentication/login_with_xbox",
+        |req| {
+            let body: serde_json::Value = req.json_body().unwrap();
+            assert_eq!(body["identityToken"], "XBL3.0 x=uhs-12345;xsts-tok");
+            MockResponse::json(
+                200,
+                &json!({
+                    "username": "uuid-sub",
+                    "roles": [],
+                    "access_token": "mc-jwt-token",
+                    "token_type": "Bearer",
+                    "expires_in": 86400
+                }),
+            )
+        },
+    );
+
+    mock.on_get("/entitlements/mcstore", |req| {
+        assert_eq!(req.header("authorization"), Some("Bearer mc-jwt-token"));
+        MockResponse::json(
+            200,
+            &json!({
+                "items": [{ "name": "product_minecraft" }, { "name": "game_minecraft" }]
+            }),
+        )
+    });
+
+    mock.on_get("/minecraft/profile", move |req| {
+        assert_eq!(req.header("authorization"), Some("Bearer mc-jwt-token"));
+        MockResponse::json(
+            200,
+            &json!({
+                "id": player_uuid.to_undashed(),
+                "name": "Alex",
+                "skins": [],
+                "capes": []
+            }),
+        )
+    });
+
+    let client = MojangClient::new().unwrap().with_base_url(mock.base_url());
+
+    let device = client.request_ms_device_code("client-id").await.unwrap();
+    assert_eq!(device.user_code, "ABCD-1234");
+    assert!(matches!(
+        client
+            .poll_ms_device_code_once("client-id", &device.device_code)
+            .await
+            .unwrap(),
+        DeviceCodePollStatus::Pending
+    ));
+    let ms_tok = match client
+        .poll_ms_device_code_once("client-id", &device.device_code)
+        .await
+        .unwrap()
+    {
+        DeviceCodePollStatus::Authorized(t) => t,
+        other => panic!("expected Authorized, got {other:?}"),
+    };
+
+    let session = client
+        .login_full_from_ms_token(&ms_tok.access_token, true)
+        .await
+        .unwrap();
+    assert_eq!(session.minecraft.access_token, "mc-jwt-token");
+    assert!(session.entitlements.unwrap().owns_minecraft_java());
+    assert_eq!(session.profile.unwrap().name, "Alex");
+
+    let err1 = client.authorize_xsts("xbl-no-xbox").await.unwrap_err();
+    assert!(matches!(
+        err1,
+        Error::XstsRejected(e) if e.kind == XstsErrorKind::NoXboxAccount
+    ));
+    let err2 = client.authorize_xsts("xbl-child").await.unwrap_err();
+    assert!(matches!(
+        err2,
+        Error::XstsRejected(e) if e.kind == XstsErrorKind::ChildAccountRequiresFamily
+    ));
+}
+
+#[tokio::test]
+async fn mojang_public_and_authenticated_services() {
+    let mock = MockServer::start().await;
+    let uuid = McUuid::offline_player("Steve");
+
+    let textures_b64 = STANDARD.encode(
+        serde_json::to_vec(&json!({
+            "timestamp": 1700000000000_u64,
+            "profileId": uuid.to_undashed(),
+            "profileName": "Steve",
+            "textures": {
+                "SKIN": {
+                    "url": "https://textures.minecraft.net/texture/abcd",
+                    "metadata": { "model": "slim" }
+                }
+            }
+        }))
+        .unwrap(),
+    );
+
+    mock.on_route(
+        Some("GET".into()),
+        "/users/profiles/minecraft/Steve",
+        move |_| MockResponse::json(200, &json!({ "id": uuid.to_undashed(), "name": "Steve" })),
+    );
+
+    mock.on_route(
+        Some("GET".into()),
+        format!("/session/minecraft/profile/{}?unsigned=false", uuid.to_undashed()),
+        move |_| {
+            MockResponse::json(
+                200,
+                &json!({
+                    "id": uuid.to_undashed(),
+                    "name": "Steve",
+                    "properties": [{ "name": "textures", "value": textures_b64, "signature": "sig" }]
+                }),
+            )
+        },
+    );
+
+    mock.on_route(
+        Some("POST".into()),
+        "/minecraft/profile/skins",
+        move |req| {
+            assert_eq!(req.header("authorization"), Some("Bearer mc-tok"));
+            assert!(req.body_text().contains("slim"));
+            MockResponse::json(
+                200,
+                &json!({
+                    "id": uuid.to_undashed(),
+                    "name": "Steve",
+                    "skins": [{
+                        "id": "skin-1",
+                        "state": "ACTIVE",
+                        "url": "https://textures.minecraft.net/texture/new",
+                        "variant": "slim"
+                    }],
+                    "capes": []
+                }),
+            )
+        },
+    );
+
+    mock.on_route(
+        Some("PUT".into()),
+        "/minecraft/profile/capes/active",
+        move |req| {
+            let body: serde_json::Value = req.json_body().unwrap();
+            assert_eq!(body["capeId"], "cape-1");
+            MockResponse::json(
+                200,
+                &json!({
+                    "id": uuid.to_undashed(),
+                    "name": "Steve",
+                    "skins": [],
+                    "capes": [{
+                        "id": "cape-1",
+                        "state": "ACTIVE",
+                        "url": "https://textures.minecraft.net/texture/cape",
+                        "alias": "Migrator"
+                    }]
+                }),
+            )
+        },
+    );
+
+    let client = MojangClient::new().unwrap().with_base_url(mock.base_url());
+    let entry = client.uuid_by_username("Steve").await.unwrap().unwrap();
+    assert_eq!(entry.id, uuid);
+
+    let session_prof = client.session_profile(uuid, false).await.unwrap().unwrap();
+    let decoded = session_prof.decode_textures().unwrap();
+    assert_eq!(
+        decoded.textures[&TextureType::Skin]
+            .metadata
+            .as_ref()
+            .and_then(|m| m.model.as_deref()),
+        Some("slim")
+    );
+
+    let authed = client.authed("mc-tok");
+    let updated_skin = authed
+        .upload_skin_bytes(SkinVariant::Slim, vec![0x89, b'P', b'N', b'G'])
+        .await
+        .unwrap();
+    assert_eq!(updated_skin.skins[0].variant, SkinVariant::Slim);
+
+    let updated_cape = authed.show_cape("cape-1").await.unwrap();
+    assert_eq!(updated_cape.capes[0].alias.as_deref(), Some("Migrator"));
+
+    mock.on_route(
+        Some("DELETE".into()),
+        "/minecraft/profile/capes/active",
+        |_| MockResponse::empty(200),
+    );
+    authed.hide_cape().await.unwrap();
+}
+
+#[tokio::test]
+async fn piston_version_manifest_rules_and_bmclapi_assets() {
+    let mock = MockServer::start().await;
+    let base = mock.base_url();
+
+    mock.on_get("/mc/game/version_manifest_v2.json", {
+        let base = base.clone();
+        move |_| {
+            MockResponse::json(
+                200,
+                &json!({
+                    "latest": { "release": "1.20.4", "snapshot": "24w10a" },
+                    "versions": [{
+                        "id": "1.20.4",
+                        "type": "release",
+                        "url": format!("{base}/v1/packages/1.20.4.json"),
+                        "time": "2023-12-07T12:00:00Z",
+                        "releaseTime": "2023-12-07T12:00:00Z",
+                        "sha1": "deadbeef",
+                        "complianceLevel": 1
+                    }]
+                }),
+            )
+        }
+    });
+
+    mock.on_get("/v1/packages/1.20.4.json", {
+        let base = base.clone();
+        move |_| {
+            MockResponse::json(
+                200,
+                &json!({
+                    "id": "1.20.4",
+                    "type": "release",
+                    "mainClass": "net.minecraft.client.main.Main",
+                    "arguments": {
+                        "game": ["--username", "${auth_player_name}"],
+                        "jvm": [
+                            {
+                                "rules": [{ "action": "allow", "os": { "name": "windows" } }],
+                                "value": "-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump"
+                            },
+                            "-Xmx2G"
+                        ]
+                    },
+                    "assetIndex": {
+                        "id": "12",
+                        "sha1": "aaa",
+                        "size": 100,
+                        "totalSize": 2000,
+                        "url": format!("{base}/v1/packages/assets-12.json")
+                    },
+                    "assets": "12",
+                    "downloads": {
+                        "client": {
+                            "sha1": "bbb",
+                            "size": 1234,
+                            "url": "https://piston-data.mojang.com/v1/objects/bbb/client.jar"
+                        }
+                    },
+                    "javaVersion": { "component": "java-runtime-gamma", "majorVersion": 17 },
+                    "libraries": [
+                        {
+                            "name": "org.lwjgl:lwjgl:3.3.2",
+                            "rules": [{ "action": "allow", "os": { "name": "linux" } }]
+                        },
+                        {
+                            "name": "com.mojang:brigadier:1.2.9"
+                        }
+                    ],
+                    "releaseTime": "2023-12-07T12:00:00Z",
+                    "time": "2023-12-07T12:00:00Z"
+                }),
+            )
+        }
+    });
+
+    mock.on_get("/v1/packages/assets-12.json", |_| {
+        MockResponse::json(
+            200,
+            &json!({
+                "objects": {
+                    "minecraft/lang/zh_cn.json": {
+                        "hash": "abcdef0123456789",
+                        "size": 4096
+                    }
+                }
+            }),
+        )
+    });
+
+    let client = MojangClient::new().unwrap().with_base_url(base);
+    let manifest = client.version_manifest().await.unwrap();
+    assert_eq!(manifest.latest.release, "1.20.4");
+    assert_eq!(manifest.versions[0].release_type, ReleaseType::Release);
+
+    let meta = client
+        .version_metadata(&manifest.versions[0])
+        .await
+        .unwrap();
+    assert_eq!(meta.java_version.as_ref().unwrap().major_version, 17);
+    assert_eq!(meta.libraries.len(), 2);
+
+    let assets = client.asset_index(&meta.asset_index).await.unwrap();
+    let obj = &assets.objects["minecraft/lang/zh_cn.json"];
+    assert_eq!(
+        obj.download_url(&Mirror::Bmclapi).unwrap().as_str(),
+        "https://bmclapi2.bangbang93.com/assets/ab/abcdef0123456789"
+    );
+}
+
+#[tokio::test]
+async fn login_full_handles_new_account_404_profile_and_redacts_debug() {
+    let mock = MockServer::start().await;
+    mock.on_post("/user/authenticate", |_| {
+        MockResponse::json(
+            200,
+            &json!({
+                "IssueInstant": "2026-01-01T00:00:00Z",
+                "NotAfter": "2026-01-02T00:00:00Z",
+                "Token": "secret-xbl-tok",
+                "DisplayClaims": { "xui": [{ "uhs": "uhs-1" }] }
+            }),
+        )
+    });
+    mock.on_post("/xsts/authorize", |_| {
+        MockResponse::json(
+            200,
+            &json!({
+                "IssueInstant": "2026-01-01T00:00:00Z",
+                "NotAfter": "2026-01-02T00:00:00Z",
+                "Token": "secret-xsts-tok",
+                "DisplayClaims": { "xui": [{ "uhs": "uhs-1" }] }
+            }),
+        )
+    });
+    mock.on_route(
+        Some("POST".into()),
+        "/authentication/login_with_xbox",
+        |_| {
+            MockResponse::json(
+                200,
+                &json!({
+                    "username": "sub",
+                    "roles": [],
+                    "access_token": "secret-mc-jwt",
+                    "token_type": "Bearer",
+                    "expires_in": 86400
+                }),
+            )
+        },
+    );
+    mock.on_get("/minecraft/profile", |_| {
+        MockResponse::json(404, &json!({ "error": "NOT_FOUND" }))
+    });
+
+    let client = MojangClient::new().unwrap().with_base_url(mock.base_url());
+    let session = client
+        .login_full_from_ms_token("ms-tok", false)
+        .await
+        .unwrap();
+    assert!(session.profile.is_none());
+    let dbg = format!("{session:?}");
+    assert!(!dbg.contains("secret-xbl-tok"));
+    assert!(!dbg.contains("secret-xsts-tok"));
+    assert!(!dbg.contains("secret-mc-jwt"));
+    assert!(dbg.contains("[REDACTED]"));
+}
+
+#[test]
+fn piston_legacy_asset_index_fields_deserialize() {
+    let asset_idx: AssetIndex = serde_json::from_value(json!({
+        "virtual": true,
+        "map_to_resources": false,
+        "objects": {
+            "icons/icon.png": {
+                "hash": "ab1234567890abcdef",
+                "size": 512
+            }
+        }
+    }))
+    .unwrap();
+    assert!(asset_idx.is_virtual);
+    assert!(!asset_idx.map_to_resources);
+    assert_eq!(
+        asset_idx.objects["icons/icon.png"]
+            .relative_path()
+            .as_deref(),
+        Some("ab/ab1234567890abcdef")
+    );
+}
+
+#[tokio::test]
+async fn pkce_rfc7636_vector_and_chunked_uuids_by_usernames() {
+    use mc_api::mojang::models::PkcePair;
+
+    // RFC 7636 Appendix B test vector.
+    let pkce = PkcePair::from_verifier("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk").unwrap();
+    assert_eq!(
+        pkce.code_challenge,
+        "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    );
+    let dbg = format!("{pkce:?}");
+    assert!(!dbg.contains(&pkce.code_verifier));
+    assert!(dbg.contains("[REDACTED]"));
+
+    let generated = PkcePair::generate();
+    assert_eq!(generated.code_verifier.len(), 43);
+
+    let client = MojangClient::new().unwrap();
+    let auth_url = client
+        .build_ms_authorize_url(
+            "client-id-123",
+            "https://login.live.com/oauth20_desktop.srf",
+            Some(&pkce),
+            Some("csrf-state"),
+        )
+        .unwrap();
+    let qs = auth_url.query().unwrap();
+    assert!(qs.contains("code_challenge_method=S256"));
+    assert!(qs.contains("code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"));
+    assert!(qs.contains("state=csrf-state"));
+
+    let mock = MockServer::start().await;
+    mock.enqueue(MockResponse::json(
+        200,
+        &json!([
+            { "id": "069a79f444e94726a5befca90e38aaf5", "name": "n0" },
+            { "id": "853c80ef3c3749fdaa49938b674adae6", "name": "n9" }
+        ]),
+    ));
+    mock.enqueue(MockResponse::json(
+        200,
+        &json!([
+            { "id": "61699b2ed3274a019f1e0ea8c3f06bc6", "name": "n10" }
+        ]),
+    ));
+
+    let mocked = MojangClient::new().unwrap().with_base_url(mock.base_url());
+    let names = [
+        "n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9", "n10", "n11",
+    ];
+    let entries = mocked.uuids_by_usernames_chunked(&names).await.unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(mock.recorded_requests().len(), 2);
+}

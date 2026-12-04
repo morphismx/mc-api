@@ -1,0 +1,132 @@
+[package]
+name = "mc-api"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+repository = "https://github.com/morphismx/mc-api"
+homepage = "https://github.com/morphismx/mc-api"
+readme = "README.md"
+description = "Unified async Rust client for the Minecraft ecosystem (Mojang, Modrinth, CurseForge, Yggdrasil, Blessing Skin, Loaders, Java Runtimes, and SLP)"
+keywords = ["minecraft", "mojang", "modrinth", "curseforge", "yggdrasil"]
+categories = ["api-bindings", "games", "network-programming"]
+exclude = [".github/", "release-please-config.json", ".release-please-manifest.json"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
+
+[lints.clippy]
+redundant_clone = "warn"
+needless_pass_by_value = "warn"
+trivially_copy_pass_by_ref = "warn"
+inefficient_to_string = "warn"
+manual_let_else = "warn"
+uninlined_format_args = "warn"
+explicit_iter_loop = "warn"
+cloned_instead_of_copied = "warn"
+flat_map_option = "warn"
+implicit_clone = "warn"
+
+[features]
+default = ["full", "tls-aws-lc"]
+full = [
+    "curseforge",
+    "modrinth",
+    "mojang",
+    "yggdrasil",
+    "yggdrasil-authlib",
+    "blessing",
+    "loaders",
+    "java",
+    "slp",
+]
+
+# Shared foundations
+http = ["dep:reqwest", "dep:url", "dep:tokio", "tokio/time"]
+profile = ["http", "dep:base64"]
+stream = ["http", "reqwest/stream"]
+
+# Platform modules
+curseforge = ["http", "dep:chrono", "dep:murmur2"]
+modrinth = ["http", "dep:chrono", "reqwest/multipart"]
+mojang = ["http", "profile", "dep:chrono", "dep:sha2", "reqwest/form", "reqwest/multipart"]
+yggdrasil = ["http", "profile", "reqwest/multipart"]
+yggdrasil-authlib = ["yggdrasil"]
+yggdrasil-verify = ["yggdrasil", "dep:rsa", "dep:sha1"]
+blessing = ["http", "reqwest/multipart"]
+loaders = ["http", "dep:quick-xml"]
+java = ["http", "dep:chrono"]
+slp = ["dep:tokio", "dep:base64", "tokio/net", "tokio/io-util", "tokio/time"]
+slp-srv = ["slp", "dep:hickory-resolver"]
+
+# TLS backend selection
+tls-aws-lc = ["reqwest?/rustls"]
+tls-native = ["reqwest?/native-tls"]
+tls-native-vendored = ["reqwest?/native-tls-vendored"]
+tls-rustls-no-provider = ["reqwest?/rustls-no-provider"]
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0.21"
+uuid = { version = "1.29.3", features = ["serde", "v4"] }
+md-5 = "0.11.0"
+
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "query"], optional = true }
+url = { version = "2.5.9", features = ["serde"], optional = true }
+tokio = { version = "1.54", default-features = false, optional = true }
+chrono = { version = "0.4.45", features = ["serde"], optional = true }
+base64 = { version = "0.23.1", optional = true }
+murmur2 = { version = "0.1.0", optional = true }
+sha1 = { version = "0.11.0", features = ["oid"], optional = true }
+sha2 = { version = "0.11.0", optional = true }
+rsa = { version = "0.10.0", features = ["getrandom", "pkcs1v15"], optional = true }
+quick-xml = { version = "0.42", features = ["serialize"], optional = true }
+hickory-resolver = { version = "0.26.4", default-features = false, features = ["system-config", "tokio"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1.54", default-features = false, features = ["net", "io-util", "rt", "rt-multi-thread", "macros", "sync", "time"] }
+
+[[example]]
+name = "server_ping"
+required-features = ["slp"]
+
+[[test]]
+name = "core_tests"
+required-features = ["http"]
+
+[[test]]
+name = "curseforge_tests"
+required-features = ["curseforge"]
+
+[[test]]
+name = "modrinth_tests"
+required-features = ["modrinth"]
+
+[[test]]
+name = "mojang_tests"
+required-features = ["mojang"]
+
+[[test]]
+name = "yggdrasil_tests"
+required-features = ["yggdrasil"]
+
+[[test]]
+name = "blessing_tests"
+required-features = ["blessing"]
+
+[[test]]
+name = "loaders_tests"
+required-features = ["loaders"]
+
+[[test]]
+name = "java_tests"
+required-features = ["java"]
+
+[[test]]
+name = "slp_tests"
+required-features = ["slp"]
