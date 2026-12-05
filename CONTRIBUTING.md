@@ -51,7 +51,7 @@ cargo test --all-features
 
 # Feature matrix & TLS backend checks
 cargo test --no-default-features
-RUSTFLAGS="-D warnings" cargo check --no-default-features
+CARGO_INCREMENTAL=0 RUSTFLAGS="-D warnings" cargo check --no-default-features
 for f in \
   "profile" \
   "http,tracing,tls-aws-lc" \
@@ -70,7 +70,7 @@ for f in \
   "java,tls-aws-lc" \
   "full,tls-native" \
   "full,tls-rustls-no-provider"; do
-  RUSTFLAGS="-D warnings" cargo check --all-targets --no-default-features --features "$f"
+  CARGO_INCREMENTAL=0 RUSTFLAGS="-D warnings" cargo check --all-targets --no-default-features --features "$f"
 done
 
 # Documentation (warnings denied)
